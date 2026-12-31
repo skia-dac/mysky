@@ -1,36 +1,17 @@
 // Vérifie que le schéma serveur (supabase/migrations) s'exécute sur un vrai Postgres (PGlite)
 // et que mysky_push et la sécurité par ligne se comportent comme prévu.
-// Supabase fournit les schémas auth et storage : on en crée ici une version minimale.
+// Deux appels simultanés : scripts/verify-server-concurrency.mjs (vrai Postgres, deux connexions).
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
+
+import { A, ADULT, B, supabaseStub } from './supabase-stub.mjs';
 
 const sql = readFileSync(
   new URL('../supabase/migrations/20260924000000_mysky.sql', import.meta.url),
   'utf8',
 );
 const db = new PGlite();
-const A = '11111111-1111-1111-1111-111111111111';
-const B = '22222222-2222-2222-2222-222222222222';
-
-await db.exec(`
-  create schema auth;
-  create table auth.users (id uuid primary key);
-  create function auth.uid() returns uuid language sql stable as $$
-    select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-  create role authenticated nologin;
-  create role anon nologin;
-  create schema storage;
-  create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint,
-    allowed_mime_types text[]);
-  create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
-  alter table storage.objects enable row level security;
-  grant select, insert, update, delete on storage.objects to authenticated;
-  create function storage.foldername(name text) returns text[] language sql immutable as $$
-    select string_to_array(name, '/') $$;
-  grant usage on schema public, auth, storage to authenticated, anon;
-  grant execute on function auth.uid() to authenticated, anon;
-  insert into auth.users values ('${A}'), ('${B}');
-`);
+await db.exec(supabaseStub);
 await db.exec(sql);
 
 let failures = 0;
@@ -50,8 +31,18 @@ await db.exec(`
   alter table public.sync_mutations drop column created_at;
   alter table public.sync_mutations add primary key (mutation_id);
   update storage.buckets set file_size_limit = null;
+  drop function public.mysky_push(jsonb, integer);
+  create function public.mysky_push(p_mutations jsonb) returns jsonb language sql as 'select p_mutations';
 `);
 await db.exec(sql);
+const overloads = await db.query(
+  `select pg_get_function_identity_arguments(oid) as args from pg_proc where proname = 'mysky_push'`,
+);
+check(
+  'une seule fonction mysky_push après mise à jour d’un ancien projet',
+  overloads.rows.length === 1 && overloads.rows[0].args === 'p_mutations jsonb, p_protocol integer',
+  overloads.rows,
+);
 const pkey = await db.query(
   `select a.attname from pg_constraint c join unnest(c.conkey) as k(n) on true
    join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.n
@@ -102,6 +93,15 @@ const push = (user, mutations) =>
       (await db.query('select public.mysky_push($1::jsonb) as r', [JSON.stringify(mutations)]))
         .rows[0].r,
   );
+
+const refusal = async (fn) => {
+  try {
+    await fn();
+    return null;
+  } catch (e) {
+    return String(e.message);
+  }
+};
 
 const create = {
   mutation_id: 'm1',
@@ -161,7 +161,7 @@ r = await push(A, [
     entity_id: 's1',
     operation: 'update',
     base_version: 1,
-    payload: { name: 'Mathématiques', updated_at: '2026-09-24T09:00:00.000Z', inconnue: 1 },
+    payload: { name: 'Mathématiques', updated_at: '2026-09-24T09:00:00.000Z' },
   },
 ]);
 check(
@@ -212,6 +212,93 @@ r = await push(A, [
   },
 ]);
 check('suppression logique → version 3', r[0].status === 'applied' && r[0].version === 3, r);
+
+// Colonne ou table inconnue du serveur (app plus récente que le SQL) : jamais « applied » en
+// silence, jamais « rejected » (le téléphone viderait sa file) ; les autres modifications passent.
+const before = (await db.query("select name, version from public.subjects where id = 's1'"))
+  .rows[0];
+r = await push(A, [
+  {
+    mutation_id: 'u1',
+    entity: 'subjects',
+    entity_id: 's1',
+    operation: 'update',
+    base_version: 3,
+    payload: { name: 'Perdu ?', inconnue: 1 },
+  },
+  { mutation_id: 'u2', entity: 'table_future', entity_id: 'x', operation: 'create', payload: {} },
+  {
+    ...create,
+    mutation_id: 'u3',
+    entity_id: 's-u3',
+    payload: { ...create.payload, id: 's-u3', version: 1, sync_status: 'pending_create' },
+  },
+]);
+check(
+  'colonne inconnue → unsupported avec le détail',
+  r[0].status === 'unsupported' && /subjects\.inconnue/.test(r[0].error ?? ''),
+  r,
+);
+check(
+  'table inconnue → unsupported avec le détail',
+  r[1].status === 'unsupported' && /table_future/.test(r[1].error ?? ''),
+  r,
+);
+check('la modification suivante est appliquée', r[2].status === 'applied', r);
+const after = (await db.query("select name, version from public.subjects where id = 's1'")).rows[0];
+check(
+  'colonne inconnue : la ligne n’est pas touchée',
+  JSON.stringify(before) === JSON.stringify(after),
+  after,
+);
+await db.exec('alter table public.subjects add column inconnue bigint');
+r = await push(A, [
+  {
+    mutation_id: 'u1',
+    entity: 'subjects',
+    entity_id: 's-u3',
+    operation: 'update',
+    base_version: 1,
+    payload: { inconnue: 1 },
+  },
+]);
+check('SQL mis à jour : la même modification passe', r[0].status === 'applied', r);
+await db.exec(
+  "alter table public.subjects drop column inconnue; delete from public.subjects where id = 's-u3'",
+);
+
+// Horloge du téléphone en avance : la date enregistrée ne dépasse pas l'heure du serveur.
+const dated = async (id, updated_at) => {
+  await push(A, [
+    {
+      ...create,
+      mutation_id: `d-${id}`,
+      entity_id: id,
+      payload: { ...create.payload, id, updated_at },
+    },
+  ]);
+  const row = (await db.query('select updated_at from public.subjects where id = $1', [id]))
+    .rows[0];
+  return row?.updated_at;
+};
+const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+const capped = await dated('s-futur', '2099-01-01T00:00:00.000Z');
+check(
+  'date trop loin dans le futur ramenée à l’heure du serveur, même format',
+  ISO.test(capped ?? '') && Math.abs(Date.parse(capped) - Date.now()) < 60_000,
+  capped,
+);
+const soon = new Date(Date.now() + 120_000).toISOString();
+check('petite avance (2 min) gardée telle quelle', (await dated('s-soon', soon)) === soon);
+r = await push(A, [{ ...create, mutation_id: 'd-conflit', entity_id: 's-soon' }]);
+check(
+  'conflit : renvoie aussi l’heure du serveur',
+  r[0].status === 'conflict' &&
+    ISO.test(r[0].server_now ?? '') &&
+    Math.abs(Date.parse(r[0].server_now) - Date.now()) < 60_000,
+  r,
+);
+await db.exec("delete from public.subjects where id in ('s-futur', 's-soon')");
 
 const rowsA = await as(
   A,
@@ -291,7 +378,7 @@ r = await push(B, [
     payload: {},
   },
 ]);
-check('table non autorisée → rejected', r[0].status === 'rejected', r);
+check('table non autorisée → unsupported, rien n’est écrit', r[0].status === 'unsupported', r);
 
 // Une modification invalide est rejetée seule : celles qui l'entourent sont appliquées.
 r = await push(A, [
@@ -370,6 +457,130 @@ try {
 }
 check('utilisateur non connecté refusé', refused);
 
+// Verrou par compte : PGlite n'a qu'une connexion, on vérifie qu'il est bien pris.
+const locks = await as(A, async () => {
+  await db.exec("begin; select public.mysky_push('[]'::jsonb)");
+  const n = (await db.query("select count(*)::int as n from pg_locks where locktype = 'advisory'"))
+    .rows[0].n;
+  await db.exec('commit');
+  return n;
+});
+check('mysky_push prend un verrou par compte', locks === 1, locks);
+
+// Erreurs de tout l'appel : code stable, rien n'est écrit, le téléphone garde sa file.
+const pushCode = async (user, mutations, protocol) => {
+  try {
+    await as(user, () =>
+      db.query('select public.mysky_push($1::jsonb, $2)', [JSON.stringify(mutations), protocol]),
+    );
+    return null;
+  } catch (e) {
+    return e.code;
+  }
+};
+check('protocole 1 accepté', (await pushCode(A, [], 1)) === null);
+await db.exec(
+  sql.replace('v_min_protocol constant integer := 1;', 'v_min_protocol constant integer := 2;'),
+);
+check('version minimale relevée : MSK26', (await pushCode(A, [], 1)) === 'MSK26');
+check('version minimale relevée : protocole 2 accepté', (await pushCode(A, [], 2)) === null);
+await db.exec(sql);
+
+const many = (n) =>
+  Array.from({ length: n }, (_, i) => ({
+    mutation_id: `many-${i}`,
+    entity: 'subjects',
+    entity_id: `absent-${i}`,
+    operation: 'update',
+    base_version: 1,
+    payload: {},
+  }));
+check('500 modifications par appel acceptées', (await pushCode(A, many(500), 1)) === null);
+check('501 modifications refusées en bloc', (await pushCode(A, many(501), 1)) === '22023');
+
+const setMeta = (user, meta) =>
+  db.query('update auth.users set raw_user_meta_data = $2::jsonb where id = $1', [
+    user,
+    meta === null ? null : JSON.stringify(meta),
+  ]);
+const upload = (user, name, size = null) =>
+  refusal(() =>
+    as(user, () =>
+      db.query(
+        "insert into storage.objects (bucket_id, name, metadata) values ('mysky-files', $1, $2::jsonb)",
+        [name, size === null ? null : JSON.stringify({ size })],
+      ),
+    ),
+  );
+await upload(B, `${B}/avant.jpg`, 10);
+for (const [label, meta, ok] of [
+  ['aucun accord', null, false],
+  ['version absente', { age_group: 'adult' }, false],
+  ['version en texte', { ...ADULT, consent_version: '1' }, false],
+  ['version trop ancienne', { ...ADULT, consent_version: 0 }, false],
+  ['âge absent', { consent_version: 1 }, false],
+  ['mineur sans parent', { consent_version: 1, age_group: 'minor', guardian_name: null }, false],
+  ['mineur, parent vide', { consent_version: 1, age_group: 'minor', guardian_name: '  a ' }, false],
+  ['mineur avec parent', { consent_version: 1, age_group: 'minor', guardian_name: 'Awa' }, true],
+  ['adulte', ADULT, true],
+]) {
+  await setMeta(B, meta);
+  const code = await pushCode(B, [], 1);
+  check(
+    `accord (${label}) : envoi ${ok ? 'accepté' : 'refusé, MSK27'}`,
+    code === (ok ? null : 'MSK27'),
+    code,
+  );
+  const file = await upload(B, `${B}/${label}.jpg`, 1);
+  check(
+    `accord (${label}) : fichier ${ok ? 'accepté' : 'refusé'}`,
+    ok ? file === null : /row-level security/i.test(file ?? ''),
+    file,
+  );
+}
+await setMeta(B, null);
+const fileNames = async () =>
+  (await as(B, () => db.query("select name from storage.objects where bucket_id = 'mysky-files'")))
+    .rows.length;
+check('sans accord : ses fichiers restent lisibles', (await fileNames()) === 3);
+await as(B, () => db.exec("delete from storage.objects where bucket_id = 'mysky-files'"));
+check('sans accord : ses fichiers restent supprimables', (await fileNames()) === 0);
+await setMeta(B, ADULT);
+
+// 100 Mo par compte.
+const MB = 1024 * 1024;
+check('fichier chez un autre compte refusé', (await upload(B, `${A}/x.jpg`, 1)) !== null);
+for (let i = 0; i < 4; i++) await upload(B, `${B}/gros-${i}.pdf`, 25 * MB);
+check('100 Mo : quatre fichiers de 25 Mo acceptés', (await fileNames()) === 4);
+const full = await upload(B, `${B}/de-trop.pdf`, 1);
+check('100 Mo atteints : le suivant est refusé', /row-level security/i.test(full ?? ''), full);
+const replace = await refusal(() =>
+  as(B, () =>
+    db.query('update storage.objects set metadata = \'{"size": 5}\' where name = $1', [
+      `${B}/gros-0.pdf`,
+    ]),
+  ),
+);
+check(
+  '100 Mo atteints : renvoyer un fichier déjà présent reste possible',
+  replace === null,
+  replace,
+);
+check(
+  'le compte d’un autre n’est pas touché par cette limite',
+  (await upload(A, `${A}/a.jpg`, 1)) === null,
+);
+await db.exec("delete from storage.objects where bucket_id = 'mysky-files'");
+
+const definers = await db.query(
+  `select proname, proconfig from pg_proc where prosecdef and proname like 'mysky%'`,
+);
+check(
+  'fonctions « security definer » : search_path vide partout',
+  definers.rows.length === 5 && definers.rows.every((f) => f.proconfig?.[0] === 'search_path=""'),
+  definers.rows,
+);
+
 const cursor = await as(
   A,
   async () => (await db.query('select server_updated_at from public.subjects')).rows[0],
@@ -405,14 +616,6 @@ const submitAs = (user, p) => {
     (await db.query('select public.mysky_submit_feedback($1::jsonb) as id', [JSON.stringify(p)]))
       .rows[0].id;
   return user ? as(user, run) : asAnon(run);
-};
-const refusal = async (fn) => {
-  try {
-    await fn();
-    return null;
-  } catch (e) {
-    return String(e.message);
-  }
 };
 
 const anonId = await submitAs(null, feedback());

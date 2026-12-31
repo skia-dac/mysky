@@ -1,7 +1,8 @@
 // Supabase Edge Function « delete-account » (Deno) : supprime le compte de l'utilisateur connecté.
 // - Vérifie le jeton de l'utilisateur (on ne supprime que SON compte).
 // - Efface ses fichiers (pièces jointes, photo, captures de ses retours), puis son compte : ses lignes partent en cascade (user_id → auth.users).
-// La clé service_role est lue côté serveur (variable fournie par Supabase), jamais dans l'app.
+// La clé secrète est lue côté serveur (variables fournies par Supabase), jamais dans l'app : la nouvelle
+// clé (`sb_secret_…`) si le projet en a une, sinon l'ancienne (service_role).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 /** Tous les buckets où un compte a un dossier `<id>/` : à compléter si un bucket est ajouté. */
@@ -18,22 +19,33 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+/** SUPABASE_SECRET_KEYS est un dictionnaire JSON { nom: clé } ; la clé du projet s'appelle « default ». */
+function secretKey(): string | undefined {
+  try {
+    const keys: unknown = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}');
+    const key = (keys as { default?: unknown } | null)?.default;
+    if (typeof key === 'string' && key) return key;
+  } catch {
+    // Valeur illisible : on se rabat sur l'ancienne clé.
+  }
+  return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || undefined;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
 
   const url = Deno.env.get('SUPABASE_URL');
-  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!url || !anonKey || !serviceKey) return json({ error: 'server_misconfigured' }, 500);
+  const key = secretKey();
+  if (!url || !key) return json({ error: 'server_misconfigured' }, 500);
 
-  const authHeader = req.headers.get('Authorization') ?? '';
-  const asUser = createClient(url, anonKey, { global: { headers: { Authorization: authHeader } } });
-  const { data, error } = await asUser.auth.getUser();
+  const admin = createClient(url, key, { auth: { persistSession: false } });
+  // Le jeton est vérifié par Supabase Auth : on ne supprime que le compte à qui il appartient.
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
+  if (!token) return json({ error: 'unauthorized' }, 401);
+  const { data, error } = await admin.auth.getUser(token);
   if (error || !data.user) return json({ error: 'unauthorized' }, 401);
   const userId = data.user.id;
-
-  const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
 
   // Fichiers : liste récursive du dossier de l'utilisateur, puis suppression par lots.
   async function collect(bucket: string, prefix: string, paths: string[]): Promise<void> {

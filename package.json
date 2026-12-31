@@ -82,6 +82,7 @@
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run test:server",
     "privacy:build": "node scripts/build-privacy.mjs",
     "test:server": "node scripts/verify-server-sql.mjs",
+    "test:server:pg": "node scripts/verify-server-concurrency.mjs",
     "check:bundle": "expo export --platform ios --platform android --output-dir .expo-export-check"
   },
   "private": true,

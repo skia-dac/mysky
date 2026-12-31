@@ -49,6 +49,7 @@ npm run check      # types + lint + formatage + tests + schéma serveur
 | `npm run format` | Formate le code automatiquement |
 | `npm test` | Lance les tests (dont un test qui affiche chaque écran avec de vraies données) |
 | `npm run test:server` | Vérifie le schéma serveur sur un vrai Postgres (PGlite) : RLS, `mysky_push`, isolation entre comptes |
+| `npm run test:server:pg` | Vérifie les envois simultanés avec deux connexions sur un Postgres d'essai (`psql` requis) |
 | `npm run audit:prod` | Cherche les failles connues dans les dépendances |
 | `npm run doctor` | Diagnostic Expo |
 

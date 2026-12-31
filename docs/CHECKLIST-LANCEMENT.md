@@ -4,7 +4,9 @@ Ce que le code ne peut pas faire à ta place.
 
 ## Supabase
 
-- [ ] SQL rejoué et fonction `delete-account` redéployée après cette mise à jour (`docs/GUIDE-SUPABASE.md`, étapes 2 et 3).
+- [ ] SQL rejoué et fonction `delete-account` redéployée après cette mise à jour, **avant** de publier l'app (`docs/GUIDE-SUPABASE.md`, étapes 2 et 3).
+- [ ] Projet d'essai, anciennes clés désactivées : connexion, synchronisation et suppression d'un compte fonctionnent (étape 3).
+- [ ] Production : seulement les deux adresses de retour `mysky://`, aucune `exp://` (étape 4.3).
 - [ ] SMTP configuré et testé avec une adresse hors de l'équipe (étape 4.2).
 - [ ] Effacement automatique : active l'extension **pg_cron** (Database › Extensions), puis exécute dans le SQL Editor le bloc ci-dessous. Sans lui, les vieux retours et rapports ne partent qu'à l'arrivée d'un nouveau, et les durées annoncées ne sont pas garanties.
 

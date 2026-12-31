@@ -1,3 +1,4 @@
+import { CONSENT_VERSION } from '@/modules/identity';
 import { SYNCED_TABLES, type Db } from '@/shared/db';
 
 import {
@@ -46,6 +47,16 @@ async function columnsOf(db: Db, table: string): Promise<Column[]> {
 export const FILES_BUCKET = 'mysky-files';
 /** Taille maximale d'un fichier dans le bucket (25 Mo, comme MAX_ATTACHMENT_MB). */
 export const FILE_SIZE_LIMIT = 25 * 1024 * 1024;
+
+/** Total des fichiers d'un compte (100 Mo). Vérifié avant l'envoi : le dernier fichier peut dépasser un peu. */
+export const ACCOUNT_FILES_LIMIT = 100 * 1024 * 1024;
+/** Modifications acceptées par appel de mysky_push (l'app en envoie 100). */
+export const MAX_MUTATIONS_PER_CALL = 500;
+/**
+ * Plus ancien protocole d'envoi encore accepté. L'augmenter arrête la synchronisation des versions
+ * trop anciennes de l'app (erreur MSK26, rien n'est perdu sur le téléphone).
+ */
+export const MIN_PUSH_PROTOCOL = 1;
 
 /** Bucket privé des captures jointes aux retours (« Donner mon avis »), écriture seule. */
 export const FEEDBACK_BUCKET = 'mysky-feedback';
@@ -150,32 +161,81 @@ export async function generateServerSql(db: Db): Promise<string> {
     'revoke insert, update, delete on public.sync_mutations from authenticated;',
     'grant select on public.sync_mutations to authenticated;',
     '',
+    CONSENT_SQL,
+    '',
     PUSH_FUNCTION.replace('__TABLES__', SYNCED_TABLES.map((t) => `'${t}'`).join(', ')),
     '',
     `-- Bucket privé ; ${FILE_SIZE_LIMIT} octets = 25 Mo, la limite d'une pièce jointe dans l'app.`,
     `insert into storage.buckets (id, name, public, file_size_limit)`,
     `  values ('${FILES_BUCKET}', '${FILES_BUCKET}', false, ${FILE_SIZE_LIMIT})`,
     '  on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit;',
+    '',
+    FILES_LIMIT_SQL,
+    '-- Lire et supprimer ses fichiers reste toujours possible ; envoyer demande l’accord et de la place.',
     'drop policy if exists "mysky own files" on storage.objects;',
     'create policy "mysky own files" on storage.objects for all to authenticated',
     `  using (bucket_id = '${FILES_BUCKET}' and (storage.foldername(name))[1] = auth.uid()::text)`,
-    `  with check (bucket_id = '${FILES_BUCKET}' and (storage.foldername(name))[1] = auth.uid()::text);`,
+    `  with check (bucket_id = '${FILES_BUCKET}' and (storage.foldername(name))[1] = auth.uid()::text`,
+    '    and public.mysky_has_consent() and public.mysky_files_room(name));',
     '',
     FEEDBACK_SQL,
     ERROR_REPORTS_SQL,
+    '',
+    '-- L’API relit tout de suite les fonctions (nouveau paramètre de mysky_push).',
+    "notify pgrst, 'reload schema';",
     '',
   );
   return out.join('\n');
 }
 
+/** Même règle que `hasConsent()` (identity/domain/consent.ts), vérifiée ici aussi. */
+const CONSENT_SQL = `-- Accord enregistré avec le compte (âge, parent pour un mineur). Lu dans auth.users et non dans le
+-- jeton : le jeton garde l'ancienne valeur jusqu'à son renouvellement. La date de l'accord est ignorée
+-- (horloge du téléphone).
+create or replace function public.mysky_has_consent() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce((
+    select case when jsonb_typeof(u.raw_user_meta_data->'consent_version') = 'number'
+                then (u.raw_user_meta_data->>'consent_version')::numeric >= ${CONSENT_VERSION}
+                else false end
+       and (u.raw_user_meta_data->>'age_group' = 'adult'
+            or (u.raw_user_meta_data->>'age_group' = 'minor'
+                and jsonb_typeof(u.raw_user_meta_data->'guardian_name') = 'string'
+                and char_length(regexp_replace(u.raw_user_meta_data->>'guardian_name', '^[[:space:]]+|[[:space:]]+$', '', 'g')) >= 2))
+      from auth.users as u
+     where u.id = auth.uid()), false)
+$$;
+revoke all on function public.mysky_has_consent() from public, anon;
+grant execute on function public.mysky_has_consent() to authenticated;`;
+
+const FILES_LIMIT_SQL = `-- Reste-t-il de la place pour ce compte ? ${ACCOUNT_FILES_LIMIT} octets = 100 Mo au total. Le fichier
+-- renvoyé (même nom) n'est pas compté : il remplace l'ancien.
+create or replace function public.mysky_files_room(p_name text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(sum(case when jsonb_typeof(o.metadata->'size') = 'number'
+                           then (o.metadata->>'size')::numeric else 0 end), 0) < ${ACCOUNT_FILES_LIMIT}
+    from storage.objects as o
+   where o.bucket_id = '${FILES_BUCKET}'
+     and o.name like auth.uid()::text || '/%'
+     and o.name <> p_name
+$$;
+revoke all on function public.mysky_files_room(text) from public, anon;
+grant execute on function public.mysky_files_room(text) to authenticated;`;
+
 const PUSH_FUNCTION = `-- Applique une liste de modifications envoyées par le téléphone, dans l'ordre.
 -- Résultat par modification : applied (avec la nouvelle version), conflict (avec la ligne du serveur),
--- missing, ou rejected (la modification est invalide : les autres sont quand même appliquées).
+-- missing, rejected (la modification est invalide : les autres sont quand même appliquées), ou
+-- unsupported (table ou colonne inconnue ici : app plus récente que ce fichier ; le téléphone la garde).
+-- Erreurs de tout l'appel, le téléphone garde toute sa file : MSK26 (app trop ancienne), MSK27 (accord
+-- absent), 22023 (plus de ${MAX_MUTATIONS_PER_CALL} modifications) et toute panne passagère du serveur.
 -- « security definer » : les utilisateurs n'ont pas le droit d'écrire directement dans les tables ;
 -- la fonction écrit pour eux, toujours limitée à leurs lignes (user_id = auth.uid() à chaque requête).
-create or replace function public.mysky_push(p_mutations jsonb) returns jsonb
-language plpgsql security definer set search_path = public as $$
+-- L'ancienne fonction à un seul paramètre est retirée, sinon les deux existeraient côte à côte.
+drop function if exists public.mysky_push(jsonb);
+create or replace function public.mysky_push(p_mutations jsonb, p_protocol integer default 1) returns jsonb
+language plpgsql security definer set search_path = '' as $$
 declare
+  v_min_protocol constant integer := ${MIN_PUSH_PROTOCOL};
   v_user uuid := auth.uid();
   m jsonb;
   results jsonb := '[]'::jsonb;
@@ -192,13 +252,32 @@ declare
   v_sets text;
   v_new bigint;
   v_row jsonb;
+  v_unknown text;
+  v_now text;
+  v_latest text;
   allowed text[] := array[__TABLES__];
 begin
   if v_user is null then
     raise exception 'not authenticated' using errcode = '28000';
   end if;
+  if coalesce(p_protocol, 1) < v_min_protocol then
+    raise exception 'app_too_old' using errcode = 'MSK26';
+  end if;
+  if not public.mysky_has_consent() then
+    raise exception 'consent_required' using errcode = 'MSK27';
+  end if;
+  if jsonb_array_length(p_mutations) > ${MAX_MUTATIONS_PER_CALL} then
+    raise exception 'too_many_mutations' using errcode = '22023';
+  end if;
+  -- Un seul envoi à la fois par compte : sans ce verrou, deux téléphones partis de la même version
+  -- seraient tous deux acceptés et la première modification disparaîtrait. Libéré en fin d'appel.
+  perform pg_advisory_xact_lock(hashtextextended('mysky_push:' || v_user::text, 0));
+  -- Heure du serveur, même format texte que updated_at. Un téléphone dont l'horloge avance de plus
+  -- de 5 minutes ne peut pas dater sa modification dans le futur (elle gagnerait tous les conflits).
+  v_now := to_char(clock_timestamp() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
+  v_latest := to_char((clock_timestamp() + interval '5 minutes') at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
   -- Ménage : les identifiants de modification ne servent plus après 30 jours.
-  delete from sync_mutations where user_id = v_user and created_at < now() - interval '30 days';
+  delete from public.sync_mutations where user_id = v_user and created_at < now() - interval '30 days';
   for m in select value from jsonb_array_elements(p_mutations) loop
     v_mid := m->>'mutation_id';
     -- Chaque modification est isolée : une erreur (contrainte violée, table inconnue…) la rejette
@@ -209,17 +288,32 @@ begin
       v_op := m->>'operation';
       v_base := nullif(m->>'base_version', '')::bigint;
       v_payload := coalesce(m->'payload', '{}'::jsonb) - 'id' - 'user_id' - 'version' - 'server_updated_at' - 'sync_status';
-      if v_mid is null or v_id is null then
+      if v_mid is null or v_id is null or v_table is null then
         raise exception 'mutation incomplète' using errcode = '22023';
       end if;
-      if v_table is null or not (v_table = any (allowed)) then
-        raise exception 'unknown entity %', v_table using errcode = '22023';
+      if not (v_table = any (allowed)) then
+        results := results || jsonb_build_array(jsonb_build_object('mutation_id', v_mid, 'status', 'unsupported', 'error', 'unknown table ' || v_table));
+        continue;
       end if;
 
-      select result_version into v_prev from sync_mutations where user_id = v_user and mutation_id = v_mid;
+      select result_version into v_prev from public.sync_mutations where user_id = v_user and mutation_id = v_mid;
       if found then
         results := results || jsonb_build_array(jsonb_build_object('mutation_id', v_mid, 'status', 'applied', 'version', v_prev));
         continue;
+      end if;
+
+      -- Colonne inconnue : tout est gardé sur le téléphone, rien n'est ignoré en silence.
+      select string_agg(k, ', ' order by k) into v_unknown
+        from jsonb_object_keys(v_payload) as k
+       where not exists (
+         select 1 from information_schema.columns c
+          where c.table_schema = 'public' and c.table_name = v_table and c.column_name = k);
+      if v_unknown is not null then
+        results := results || jsonb_build_array(jsonb_build_object('mutation_id', v_mid, 'status', 'unsupported', 'error', 'unknown column ' || v_table || '.' || v_unknown));
+        continue;
+      end if;
+      if v_payload->>'updated_at' collate "C" > v_latest collate "C" then
+        v_payload := jsonb_set(v_payload, '{updated_at}', to_jsonb(v_now));
       end if;
 
       execute format('select version from public.%I where id = $1 and user_id = $2', v_table) into v_current using v_id, v_user;
@@ -228,18 +322,14 @@ begin
              string_agg('r.' || quote_ident(k), ', '),
              string_agg(quote_ident(k) || ' = r.' || quote_ident(k), ', ')
         into v_cols, v_vals, v_sets
-        from jsonb_object_keys(v_payload) as k
-       where exists (
-         select 1 from information_schema.columns c
-          where c.table_schema = 'public' and c.table_name = v_table and c.column_name = k
-            and c.column_name not in ('id', 'user_id', 'version', 'server_updated_at'));
+        from jsonb_object_keys(v_payload) as k;
 
       if v_op = 'create' then
         if v_current is not null then
           -- La ligne existe déjà (ex. sauvegarde restaurée avant la première synchro) :
           -- on ne l'écrase pas en silence, le téléphone arbitre avec la version du serveur.
           execute format('select to_jsonb(t) - ''user_id'' from public.%I as t where id = $1 and user_id = $2', v_table) into v_row using v_id, v_user;
-          results := results || jsonb_build_array(jsonb_build_object('mutation_id', v_mid, 'status', 'conflict', 'server', v_row));
+          results := results || jsonb_build_array(jsonb_build_object('mutation_id', v_mid, 'status', 'conflict', 'server', v_row, 'server_now', v_now));
           continue;
         else
           execute format(
@@ -255,7 +345,7 @@ begin
         end if;
         if v_base is distinct from v_current then
           execute format('select to_jsonb(t) - ''user_id'' from public.%I as t where id = $1 and user_id = $2', v_table) into v_row using v_id, v_user;
-          results := results || jsonb_build_array(jsonb_build_object('mutation_id', v_mid, 'status', 'conflict', 'server', v_row));
+          results := results || jsonb_build_array(jsonb_build_object('mutation_id', v_mid, 'status', 'conflict', 'server', v_row, 'server_now', v_now));
           continue;
         end if;
         execute format(
@@ -265,16 +355,21 @@ begin
         v_new := v_current + 1;
       end if;
 
-      insert into sync_mutations (user_id, mutation_id, entity, entity_id, result_version) values (v_user, v_mid, v_table, v_id, v_new);
+      insert into public.sync_mutations (user_id, mutation_id, entity, entity_id, result_version) values (v_user, v_mid, v_table, v_id, v_new);
       results := results || jsonb_build_array(jsonb_build_object('mutation_id', v_mid, 'status', 'applied', 'version', v_new));
     exception when others then
+      -- Panne passagère (interblocage, ressources, arrêt, base en lecture seule…) : tout l'appel
+      -- échoue et sera renvoyé. « rejected » ferait retirer la modification de la file du téléphone.
+      if left(sqlstate, 2) in ('08', '25', '40', '53', '55', '57', '58', 'XX') then
+        raise;
+      end if;
       results := results || jsonb_build_array(jsonb_build_object('mutation_id', v_mid, 'status', 'rejected', 'reason', sqlerrm));
     end;
   end loop;
   return results;
 end $$;
-revoke all on function public.mysky_push(jsonb) from public, anon;
-grant execute on function public.mysky_push(jsonb) to authenticated;`;
+revoke all on function public.mysky_push(jsonb, integer) from public, anon;
+grant execute on function public.mysky_push(jsonb, integer) to authenticated;`;
 
 const quoted = (values: readonly string[]) => values.map((v) => `'${v}'`).join(', ');
 
@@ -324,7 +419,7 @@ create trigger feedback_unlink before update on public.feedback
 -- par le téléphone. Limite : ${FEEDBACK_PER_HOUR} retours par heure par compte, ou par téléphone sans compte
 -- (device_ref : identifiant aléatoire créé par l'app, pas un identifiant matériel).
 create or replace function public.mysky_submit_feedback(p jsonb) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = '' as $$
 declare
   v_user uuid := auth.uid();
   v_device text;
@@ -379,7 +474,7 @@ begin
   -- Même retour renvoyé après une réponse perdue : enregistré une seule fois.
   if coalesce(p->>'id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
     v_id := (p->>'id')::uuid;
-    if exists (select 1 from feedback where id = v_id) then
+    if exists (select 1 from public.feedback where id = v_id) then
       return v_id;
     end if;
   else
@@ -387,18 +482,18 @@ begin
   end if;
 
   -- Conservation : 12 mois au plus (politique de confidentialité).
-  delete from feedback where created_at < now() - interval '12 months';
+  delete from public.feedback where created_at < now() - interval '12 months';
 
   v_key := coalesce(v_user::text, v_device);
   -- Deux envois simultanés du même expéditeur ne dépassent pas la limite.
   perform pg_advisory_xact_lock(hashtext('mysky_feedback:' || v_key));
-  if (select count(*) from feedback
+  if (select count(*) from public.feedback
        where coalesce(user_id::text, device_ref) = v_key
          and created_at > now() - interval '1 hour') >= ${FEEDBACK_PER_HOUR} then
     raise exception 'rate_limited' using errcode = 'MSK29';
   end if;
 
-  insert into feedback (id, user_id, device_ref, kind, area, message, blocking, contact_email,
+  insert into public.feedback (id, user_id, device_ref, kind, area, message, blocking, contact_email,
                         app_version, os, locale, error_name, screenshot_path)
   values (v_id, v_user, v_device, v_kind, v_area, v_message,
           coalesce((p->>'blocking')::boolean, false) and v_kind = 'bug', v_email,
@@ -445,7 +540,7 @@ revoke all on public.error_reports from public, anon, authenticated;
 -- 20 rapports par appel et 60 par jour et par téléphone au plus : le surplus est ignoré sans erreur
 -- (le téléphone n'insiste pas). Les rapports de plus de 90 jours sont effacés au passage.
 create or replace function public.mysky_report_errors(p jsonb) returns integer
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = '' as $$
 declare
   v_ref text := p->>'ref';
   v_room integer;
@@ -456,14 +551,14 @@ begin
      or jsonb_typeof(p->'reports') is distinct from 'array' then
     raise exception 'invalid reports' using errcode = '22023';
   end if;
-  delete from error_reports where created_at < now() - interval '90 days';
+  delete from public.error_reports where created_at < now() - interval '90 days';
   perform pg_advisory_xact_lock(hashtext('mysky_errors:' || v_ref));
-  select 60 - count(*) into v_room from error_reports
+  select 60 - count(*) into v_room from public.error_reports
     where ref = v_ref and created_at > now() - interval '1 day';
   for r in select value from jsonb_array_elements(p->'reports') limit 20 loop
     exit when v_done >= v_room;
     begin
-      insert into error_reports (id, ref, name, place, fatal, stack, app_version, os, happened_at)
+      insert into public.error_reports (id, ref, name, place, fatal, stack, app_version, os, happened_at)
       values ((r->>'id')::uuid, v_ref, r->>'name', r->>'place',
               coalesce((r->>'fatal')::boolean, false), coalesce(r->>'stack', ''),
               left(r->>'app_version', 40), left(r->>'os', 60), (r->>'happened_at')::timestamptz)

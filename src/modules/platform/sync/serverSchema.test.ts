@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
+import { CONSENT_VERSION } from '@/modules/identity';
 import { SYNCED_TABLES } from '@/shared/db';
 import { createTestDb } from '@/test/memoryDb';
 
@@ -27,5 +28,15 @@ describe('schéma du serveur', () => {
     }
     expect(sql).not.toMatch(/sync_status text/);
     expect(sql).toContain('(storage.foldername(name))[1] = auth.uid()::text');
+  });
+
+  it('réclame le même accord que hasConsent() et n’utilise jamais search_path = public', async () => {
+    const db = await createTestDb();
+    const sql = await generateServerSql(db);
+    db.close();
+    expect(sql).toContain(
+      `(u.raw_user_meta_data->>'consent_version')::numeric >= ${CONSENT_VERSION}`,
+    );
+    expect(sql).not.toMatch(/search_path = public/);
   });
 });

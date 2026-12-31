@@ -59,10 +59,23 @@ Ce que fait ce fichier, pour information :
 Le fichier peut être relancé sans risque (il est idempotent). **Après chaque mise à jour du dépôt
 qui le modifie, relance-le en entier** de la même façon.
 
+> **Règle : le SQL d'abord, l'app ensuite.** À chaque version, relance ce fichier (et redéploie la
+> fonction de l'étape 3 si elle a changé) **avant** de publier l'app.
+>
+> - Dans le bon ordre, les anciennes versions de l'app continuent de marcher.
+> - Dans le mauvais ordre, la nouvelle app envoie des données que le serveur ne connaît pas encore.
+>   Rien n'est perdu : elles attendent sur le téléphone jusqu'à ce que le SQL soit relancé. Mais elles
+>   ne sont ni sauvegardées ni visibles sur un autre téléphone pendant ce temps.
+> - Ne supprime et ne renomme jamais une table ou une colonne du serveur : d'anciennes versions de
+>   l'app s'en servent encore.
+
+Limites posées par ce fichier : 100 Mo de fichiers par compte, 500 modifications par envoi (l'app en
+envoie 100), et aucun envoi tant que l'accord du compte (âge, parent) n'est pas enregistré.
+
 ## 3. Déployer la fonction « Supprimer mon compte »
 
 Le bouton « Supprimer mon compte » appelle la fonction serveur `delete-account`. Elle utilise la clé
-service_role **côté serveur uniquement** (Supabase la lui fournit, tu n'as rien à copier).
+secrète du projet **côté serveur uniquement** (Supabase la lui fournit, tu n'as rien à copier).
 
 Dans PowerShell, depuis le dossier du dépôt :
 
@@ -74,6 +87,19 @@ npx supabase functions deploy delete-account --project-ref TON_REF_DE_PROJET
 `TON_REF_DE_PROJET` est l'identifiant du projet : la partie avant `.supabase.co` dans l'URL du
 projet (étape 5), par exemple `abcdefghijklmnop`. `npx supabase login` ouvre le navigateur pour te
 connecter. À la fin, la fonction apparaît dans **Edge Functions**.
+
+**Nouvelles et anciennes clés.** Supabase remplace les clés `anon` et `service_role` par des clés
+`sb_publishable_…` et `sb_secret_…` (fin des anciennes annoncée pour début 2027, sans date précise).
+La fonction accepte les deux : elle prend la clé secrète nommée **`default`** si elle existe, sinon
+`service_role`. Avant de désactiver les anciennes clés :
+
+1. Dans **Project Settings › API Keys**, vérifie qu'une clé secrète nommée `default` existe.
+2. Vérifie que l'app utilise la clé `sb_publishable_…` (étapes 5, 6 et 9), y compris dans les versions
+   déjà installées : une app construite avec la clé `anon` ne se connectera plus.
+3. Redéploie la fonction, puis, sur un **projet d'essai**, désactive les anciennes clés, connecte-toi,
+   synchronise et supprime un compte de test. Fais la même chose en production seulement ensuite.
+
+Source : <https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys>.
 
 ## 4. Activer la connexion par e-mail et les adresses de retour
 
@@ -118,16 +144,27 @@ ces adresses avec `Linking.createURL('auth/callback')` et `Linking.createURL('au
 
 1. **Authentication** › **URL Configuration**.
 2. **Site URL** : `mysky://auth/callback`
-3. **Redirect URLs** › **Add URL**, ajoute ces quatre adresses une par une :
+3. **Redirect URLs** › **Add URL**. Sur le projet de **production**, ajoute ces deux adresses et
+   **aucune autre** :
 
    | Adresse | Pour |
    |---|---|
    | `mysky://auth/callback` | build de développement et app installée : confirmation, Google, Apple |
    | `mysky://auth/reset` | build de développement et app installée : nouveau mot de passe |
-   | `exp://**/--/auth/callback` | Expo Go (l'adresse contient l'IP de ton PC, d'où `**`) |
-   | `exp://**/--/auth/reset` | Expo Go |
 
 4. Clique sur **Save**.
+
+**Projet d'essai seulement** (`mysky-test`), pour tester dans Expo Go, ajoute aussi :
+
+| Adresse | Pour |
+|---|---|
+| `exp://**/--/auth/callback` | Expo Go (l'adresse contient l'IP de ton PC, d'où `**`) |
+| `exp://**/--/auth/reset` | Expo Go |
+
+> Pas d'adresse `exp://` en production : `**` accepte n'importe quel ordinateur, et un lien de
+> connexion pourrait donc être envoyé ailleurs que dans MySky. Si tu les avais ajoutées, retire-les,
+> puis vérifie sur un téléphone que les liens d'inscription et de mot de passe oublié ouvrent
+> toujours l'app installée.
 
 ## 5. Récupérer l'URL et la clé publique
 
@@ -225,7 +262,9 @@ Ces deux valeurs sont publiques. La clé `service_role` ne va jamais ici.
 | L'app plante au démarrage après l'ajout de l'URL | l'URL ne commence pas par `https://` |
 | Le lien de l'e-mail ouvre une page d'erreur | adresse de retour manquante (étape 4.3), ou lien ouvert sur le PC au lieu du téléphone |
 | L'e-mail de confirmation n'arrive pas | SMTP pas configuré : seuls les membres de l'équipe du projet reçoivent des e-mails, 2 par heure (étape 4.2) |
-| « Supprimer mon compte » échoue | fonction `delete-account` pas déployée (étape 3) |
+| « Supprimer mon compte » échoue | fonction `delete-account` pas déployée, ou anciennes clés désactivées sans clé secrète `default` (étape 3) |
 | Rien n'arrive dans les tables | SQL de l'étape 2 pas exécuté (ou ancienne version) : relance-le |
+| Les modifications restent « en attente » après une mise à jour de l'app | SQL pas relancé avant la publication (étape 2) : relance-le, elles partiront toutes seules |
+| Une pièce jointe n'est jamais envoyée | le compte a atteint 100 Mo de fichiers |
 
 Ne touche jamais aux règles RLS à la main pour « débloquer » : relance le fichier SQL du dépôt.
