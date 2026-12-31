@@ -5,7 +5,7 @@ import { LARGE_TEXT_SCALE } from '@/shared/ui';
  * Disposition du pied de la saisie d'une opération (pavé, Enregistrer). Le montant, lui, est
  * toujours en haut de l'écran, sous le choix Dépense / Entrée.
  * - `regular` : pied fixe, touches de 54 pt ;
- * - `compact` : pied fixe, touches de 46 pt et marges réduites (petit écran ou grand texte) ;
+ * - `compact` : pied fixe, touches de 48 pt et marges réduites (petit écran ou grand texte) ;
  * - `inline` : le pavé défile avec le reste ; seul le bouton Enregistrer (et Supprimer) reste
  *   fixé en bas, toujours atteignable.
  */
@@ -16,8 +16,8 @@ const REGULAR_SHARE = 0.55;
 const COMPACT_SHARE = 0.6;
 /** Barre de titre de l'écran et marge du haut, à peu près. */
 const HEADER_ESTIMATE = 100;
-/** Hauteur d'une touche du pavé, sans grand texte (au moins 44 pt en compact). */
-const KEY_HEIGHT = { regular: 54, compact: minTouchSize + 2 } as const;
+/** Hauteur d'une touche du pavé, sans grand texte (taille de toucher minimale en compact). */
+const KEY_HEIGHT = { regular: 54, compact: minTouchSize } as const;
 /** Marges verticales du bouton principal (`Button`). */
 const BUTTON_PADDING = spacing.sm * 2;
 
@@ -47,7 +47,7 @@ export function amountPadHeight(
   const compact = mode === 'compact';
   const gap = compact ? spacing.sm : spacing.md;
   const pad = 4 * padKeyHeight(mode, scale) + 3 * padKeyGap(mode);
-  const button = Math.max(minTouchSize + 8, grow('bodyStrong', scale) + BUTTON_PADDING);
+  const button = Math.max(minTouchSize + 4, grow('bodyStrong', scale) + BUTTON_PADDING);
   const remove = hasDelete ? Math.max(minTouchSize, grow('bodyStrong', scale)) + gap : 0;
   const padding = (compact ? spacing.sm : spacing.md) * 2 + bottomInset;
   return pad + gap + button + remove + padding;

@@ -28,9 +28,9 @@ describe('pied de la saisie d’une opération', () => {
 });
 
 describe('touches du pavé', () => {
-  it('compactes (52-56 pt), au moins 44 pt, et elles grandissent avec le texte', () => {
+  it('compactes (48-54 pt), au moins 48 pt, et elles grandissent avec le texte', () => {
     expect(padKeyHeight('regular', 1)).toBe(54);
-    expect(padKeyHeight('compact', 1)).toBeGreaterThanOrEqual(44);
+    expect(padKeyHeight('compact', 1)).toBeGreaterThanOrEqual(48);
     expect(padKeyHeight('compact', 1)).toBeLessThan(padKeyHeight('regular', 1));
     expect(padKeyHeight('compact', 2)).toBeGreaterThan(padKeyHeight('compact', 1));
   });

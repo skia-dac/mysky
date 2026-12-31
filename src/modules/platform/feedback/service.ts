@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import Constants from 'expo-constants';
 import { File, Paths } from 'expo-file-system';
 import { Linking, Platform } from 'react-native';
 
+import { appVersion } from '@/shared/appVersion';
 import type { Db } from '@/shared/db';
 import { i18n } from '@/shared/i18n';
 import { LEGAL } from '@/shared/legal';
@@ -34,7 +34,7 @@ export const FEEDBACK_FOLDER = 'feedback';
 export function feedbackContext(): FeedbackContext {
   const os = Platform.OS === 'ios' ? 'iOS' : Platform.OS === 'android' ? 'Android' : Platform.OS;
   return {
-    appVersion: Constants.expoConfig?.version ?? '?',
+    appVersion: appVersion(),
     os: `${os} ${String(Platform.Version)}`,
     locale: (i18n.language || 'fr').slice(0, 10),
   };

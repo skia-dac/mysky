@@ -12,7 +12,7 @@ type Props = Omit<PressableProps, 'children' | 'style'> & {
 };
 
 /**
- * Bouton principal. Zone touchable d'au moins 44 pt (accessibilité). Désactivé, il passe au gris
+ * Bouton principal. Zone touchable d'au moins 52 pt (accessibilité). Désactivé, il passe au gris
  * (texte encore lisible, contraste ≥ 4,5:1) et le lecteur d'écran dit « estompé » / « désactivé ».
  */
 export function Button({
@@ -33,7 +33,7 @@ export function Button({
       disabled={disabled}
       style={[
         {
-          minHeight: minTouchSize + 8,
+          minHeight: minTouchSize + 4,
           borderRadius: radius.md,
           paddingHorizontal: spacing.xl,
           // Grand texte : le libellé passe à la ligne et le bouton grandit avec lui.

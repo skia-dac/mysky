@@ -1,9 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import Constants from 'expo-constants';
 import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { z } from 'zod';
 
+import { appVersion } from '@/shared/appVersion';
 import { newId, nowIso } from '@/shared/db';
 import { setErrorSink } from '@/shared/logger';
 
@@ -72,7 +72,7 @@ export function recordError(error: unknown, place: unknown, fatal: boolean): voi
     if (!journal) return;
     const report = buildReport(error, place, fatal, {
       id: newId(),
-      appVersion: Constants.expoConfig?.version ?? '?',
+      appVersion: appVersion(),
       os: `${Platform.OS} ${String(Platform.Version)}`,
       at: nowIso(),
     });

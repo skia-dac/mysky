@@ -14,7 +14,16 @@ import { useSpaces } from '@/shared/SpacesContext';
 import { useDb, useLiveQuery } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
 import { minTouchSize, useTheme } from '@/shared/theme';
-import { AppText, Card, confirmAction, showError, TextButton, Tappable, Toggle } from '@/shared/ui';
+import {
+  AppText,
+  Card,
+  confirmAction,
+  showError,
+  TextButton,
+  Tappable,
+  Toggle,
+  useLargeText,
+} from '@/shared/ui';
 
 /** L'étudiant choisit l'ordre des sections d'Aujourd'hui et celles qu'il veut voir. */
 const STUDY_SECTIONS: readonly TodaySectionId[] = ['next', 'courses', 'revision', 'exams'];
@@ -31,6 +40,7 @@ export default function TodayLayoutScreen() {
   const { t } = useTranslation();
   const db = useDb();
   const { colors, spacing } = useTheme();
+  const large = useLargeText();
   const query = useLiveQuery(getTodayLayout, ['app_settings'], []);
   const layout = query.data ?? normalizeTodayLayout(null);
 
@@ -59,7 +69,12 @@ export default function TodayLayoutScreen() {
       accessibilityState={{ disabled: !enabled }}
       disabled={!enabled}
       onPress={() => move(id, dir)}
-      style={{ width: 36, height: minTouchSize, alignItems: 'center', justifyContent: 'center' }}
+      style={{
+        width: minTouchSize,
+        height: minTouchSize,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
     >
       <Feather
         name={dir === -1 ? 'arrow-up' : 'arrow-down'}
@@ -88,8 +103,22 @@ export default function TodayLayoutScreen() {
           if (!sectionAvailable(id)) return null;
           const visible = !layout.hidden.includes(id);
           return (
-            <View key={id} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-              <AppText variant="bodyStrong" color={visible ? 'text' : 'muted'} style={{ flex: 1 }}>
+            // Écran étroit ou très grand texte : les commandes passent sous le nom.
+            <View
+              key={id}
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                gap: spacing.xs,
+              }}
+            >
+              <AppText
+                variant="bodyStrong"
+                color={visible ? 'text' : 'muted'}
+                style={{ flexGrow: 1, flexShrink: 1, flexBasis: large ? '100%' : 110 }}
+              >
                 {t(`todayLayout.sections.${id}`)}
               </AppText>
               {arrow(id, -1, i > 0)}

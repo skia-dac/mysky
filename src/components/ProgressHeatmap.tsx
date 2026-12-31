@@ -89,6 +89,8 @@ export function ProgressHeatmap({
               key={i}
               variant="label"
               color="muted"
+              // Boîte de 12 pt, comme les cases : un texte grossi serait coupé.
+              maxFontSizeMultiplier={1}
               style={{ height: size, lineHeight: size, opacity: i % 2 === 0 ? 1 : 0 }}
             >
               {l}
@@ -110,6 +112,7 @@ export function ProgressHeatmap({
                   <AppText
                     variant="label"
                     color="muted"
+                    maxFontSizeMultiplier={1}
                     numberOfLines={1}
                     style={{ height: 13, width: size * 3, marginRight: -size * 2 }}
                   >

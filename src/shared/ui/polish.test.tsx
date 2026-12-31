@@ -123,6 +123,6 @@ describe('lignes fantômes', () => {
     await render(<StateView state="loading" rows={4} />);
     const rows = screen.getAllByTestId('state-loading-row', { includeHiddenElements: true });
     expect(rows).toHaveLength(4);
-    expect(rows[0]?.props.style).toMatchObject({ minHeight: 52 });
+    expect(rows[0]?.props.style).toMatchObject({ minHeight: 56 });
   });
 });
