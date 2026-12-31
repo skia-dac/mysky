@@ -307,6 +307,67 @@ async function recordConflict(
   );
 }
 
+/** Effet d'un envoi, compté seulement une fois la transaction validée. */
+type PushOutcome = Pick<SyncReport, 'pushed' | 'conflicts' | 'rejected'> & {
+  retry: boolean;
+  changed: string[];
+};
+
+/**
+ * Applique sur le téléphone la réponse du serveur pour un élément. `txn` : toujours dans une
+ * transaction, car vider la file et mettre la ligne à jour doivent réussir ou échouer ensemble.
+ */
+async function applyPushResult(
+  txn: Db,
+  g: Group,
+  r: PushResult,
+  outcome: PushOutcome,
+): Promise<void> {
+  if (r.status === 'applied') {
+    await markSynced(txn, g, r.version);
+    outcome.pushed++;
+  } else if (r.status === 'missing') {
+    // Absent du serveur : on le recrée à partir de la ligne locale complète.
+    await txn.runAsync(`UPDATE ${g.entity} SET sync_status = 'pending_create' WHERE id = ?`, [
+      g.id,
+    ]);
+    await rewriteOutbox(txn, g, 'create');
+    outcome.retry = true;
+  } else if (r.status === 'rejected') {
+    // Le serveur refuse cette modification (contrainte violée…) : on la retire de la file pour
+    // ne pas bloquer les autres, et on garde la ligne locale de côté avec la raison.
+    const local = await localRow(txn, g.entity, g.id);
+    if (local) await recordConflict(txn, g.entity, local, { reason: r.reason });
+    await deleteOutbox(txn, g.ids);
+    // Plus rien à envoyer pour cette ligne : elle redevient « synchronisée » (sur la version
+    // du serveur qu'elle connaît), sinon la réception la sauterait pour toujours.
+    await settleIfNothingPending(txn, g.entity, g.id);
+    logger.warn('sync.rejected', { entity: g.entity, reason: r.reason });
+    outcome.changed.push(g.entity);
+    outcome.rejected++;
+  } else {
+    const local = await localRow(txn, g.entity, g.id);
+    if (!local) return;
+    const serverUpdated = String(r.server.updated_at ?? '');
+    if (String(local.updated_at ?? '') >= serverUpdated) {
+      // Notre modification est la plus récente : on la renvoie sur la version du serveur.
+      await txn.runAsync(`UPDATE ${g.entity} SET version = ? WHERE id = ?`, [
+        Number(r.server.version ?? 0),
+        g.id,
+      ]);
+      await rewriteOutbox(txn, g, 'update');
+      outcome.retry = true;
+    } else {
+      // Celle du serveur est plus récente : elle gagne, la nôtre est gardée de côté.
+      await recordConflict(txn, g.entity, local, r.server);
+      await deleteOutbox(txn, g.ids);
+      await applyServerRow(txn, g.entity, r.server);
+      outcome.changed.push(g.entity);
+      outcome.conflicts++;
+    }
+  }
+}
+
 async function push(db: Db, remote: RemoteApi, report: SyncReport, changed: Set<string>) {
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const groups = await buildGroups(db);
@@ -316,56 +377,59 @@ async function push(db: Db, remote: RemoteApi, report: SyncReport, changed: Set<
       const batch = groups.slice(i, i + PUSH_BATCH);
       const results = await remote.push(batch.map((g) => g.mutation));
       const byId = new Map(results.map((r) => [r.mutation_id, r]));
-      for (const g of batch) {
-        const r = byId.get(g.mutation.mutation_id);
-        if (!r) continue;
-        if (r.status === 'applied') {
-          await markSynced(db, g, r.version);
-          report.pushed++;
-        } else if (r.status === 'missing') {
-          // Absent du serveur : on le recrée à partir de la ligne locale complète.
-          await db.runAsync(`UPDATE ${g.entity} SET sync_status = 'pending_create' WHERE id = ?`, [
-            g.id,
-          ]);
-          await rewriteOutbox(db, g, 'create');
-          retry = true;
-        } else if (r.status === 'rejected') {
-          // Le serveur refuse cette modification (contrainte violée…) : on la retire de la file pour
-          // ne pas bloquer les autres, et on garde la ligne locale de côté avec la raison.
-          const local = await localRow(db, g.entity, g.id);
-          if (local) await recordConflict(db, g.entity, local, { reason: r.reason });
-          await deleteOutbox(db, g.ids);
-          // Plus rien à envoyer pour cette ligne : elle redevient « synchronisée » (sur la version
-          // du serveur qu'elle connaît), sinon la réception la sauterait pour toujours.
-          await settleIfNothingPending(db, g.entity, g.id);
-          logger.warn('sync.rejected', { entity: g.entity, reason: r.reason });
-          changed.add(g.entity);
-          report.rejected++;
-        } else {
-          const local = await localRow(db, g.entity, g.id);
-          if (!local) continue;
-          const serverUpdated = String(r.server.updated_at ?? '');
-          if (String(local.updated_at ?? '') >= serverUpdated) {
-            // Notre modification est la plus récente : on la renvoie sur la version du serveur.
-            await db.runAsync(`UPDATE ${g.entity} SET version = ? WHERE id = ?`, [
-              Number(r.server.version ?? 0),
-              g.id,
-            ]);
-            await rewriteOutbox(db, g, 'update');
-            retry = true;
-          } else {
-            // Celle du serveur est plus récente : elle gagne, la nôtre est gardée de côté.
-            await recordConflict(db, g.entity, local, r.server);
-            await deleteOutbox(db, g.ids);
-            await applyServerRow(db, g.entity, r.server);
-            changed.add(g.entity);
-            report.conflicts++;
-          }
+      const outcome: PushOutcome = {
+        pushed: 0,
+        conflicts: 0,
+        rejected: 0,
+        retry: false,
+        changed: [],
+      };
+      // Une transaction par lot : si l'app est fermée au milieu, la file reste entière et le lot
+      // est renvoyé (le serveur reconnaît les modifications déjà appliquées).
+      await db.withExclusiveTransactionAsync(async (txn) => {
+        for (const g of batch) {
+          const r = byId.get(g.mutation.mutation_id);
+          if (r) await applyPushResult(txn, g, r, outcome);
         }
-      }
+      });
+      report.pushed += outcome.pushed;
+      report.conflicts += outcome.conflicts;
+      report.rejected += outcome.rejected;
+      for (const table of outcome.changed) changed.add(table);
+      retry ||= outcome.retry;
     }
     if (!retry) return;
   }
+}
+
+/**
+ * Répare les lignes bloquées par une ancienne version de l'app, fermée au milieu d'une synchro :
+ * marquées « à envoyer » (`pending_*`) alors que la file n'a plus rien pour elles. Sans cela, la
+ * réception les saute pour toujours et leur dernière modification n'est jamais envoyée.
+ * On remet la ligne complète dans la file ; si le serveur a changé entre-temps, la règle
+ * habituelle des conflits s'applique (rien n'est écrasé en silence).
+ * @returns le nombre de lignes remises dans la file (0 sur une base saine)
+ */
+export async function repairStuckRows(db: Db): Promise<number> {
+  let repaired = 0;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    repaired = 0;
+    for (const table of SYNCED_TABLES) {
+      const rows = await txn.getAllAsync<Row>(
+        `SELECT * FROM ${table} WHERE sync_status != 'synced' AND NOT EXISTS (
+           SELECT 1 FROM sync_outbox o WHERE o.entity = ? AND o.entity_id = ${table}.id)`,
+        [table],
+      );
+      for (const row of rows) {
+        const operation =
+          row.sync_status === 'pending_create' ? 'create' : row.deleted_at ? 'delete' : 'update';
+        await enqueue(txn, table, String(row.id), operation, fullPayload(row));
+        repaired++;
+      }
+    }
+  });
+  if (repaired > 0) logger.warn('sync.repaired', { rows: repaired });
+  return repaired;
 }
 
 /** Remplace les modifications d'un élément par une seule, avec la ligne locale complète. */
@@ -447,7 +511,7 @@ async function pull(
   }
 }
 
-/** Une synchronisation complète : envoi, puis réception. */
+/** Une synchronisation complète : réparation des lignes bloquées, envoi, puis réception. */
 export async function syncOnce(
   db: Db,
   remote: RemoteApi,
@@ -456,6 +520,8 @@ export async function syncOnce(
   const report: SyncReport = { pushed: 0, pulled: 0, conflicts: 0, skipped: 0, rejected: 0 };
   const changed = new Set<string>();
   try {
+    // Au lancement comme aux suivantes : rapide, et sans effet sur une base saine.
+    await repairStuckRows(db);
     // Une modification rejetée n'empêche pas la réception : le pull suit toujours le push.
     await push(db, remote, report, changed);
     await pull(db, remote, report, changed, options.pageSize ?? PULL_PAGE);

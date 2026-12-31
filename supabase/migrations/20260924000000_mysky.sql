@@ -1310,6 +1310,18 @@ alter table public.feedback enable row level security;
 -- Aucune policy : personne ne lit ni n'écrit directement (hors service_role).
 revoke all on public.feedback from public, anon, authenticated;
 
+-- Compte supprimé (user_id passe à null) : le chemin de la capture contient l'id du compte,
+-- on l'efface aussi. Le fichier lui-même est supprimé par la fonction delete-account.
+create or replace function public.mysky_feedback_unlink() returns trigger language plpgsql as $$
+begin
+  new.screenshot_path := null;
+  return new;
+end $$;
+drop trigger if exists feedback_unlink on public.feedback;
+create trigger feedback_unlink before update on public.feedback
+  for each row when (old.user_id is not null and new.user_id is null)
+  execute function public.mysky_feedback_unlink();
+
 -- Valide et enregistre un retour. user_id est posé ici (auth.uid(), null sans compte), jamais
 -- par le téléphone. Limite : 5 retours par heure par compte, ou par téléphone sans compte
 -- (device_ref : identifiant aléatoire créé par l'app, pas un identifiant matériel).

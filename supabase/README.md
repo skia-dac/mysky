@@ -13,7 +13,7 @@ Guide détaillé pas à pas (Windows, PowerShell) : [`docs/GUIDE-SUPABASE.md`](.
    - `mysky://auth/callback`
    - `mysky://auth/reset`
    - pour Expo Go : `exp://**/--/auth/callback` et `exp://**/--/auth/reset`
-5. **Authentication › Providers** : l'e-mail est actif par défaut. Pour Google et Apple, suis les guides Supabase (identifiants OAuth Google, Services ID Apple) puis active-les.
+5. **Authentication › Providers** : l'e-mail est actif par défaut, mais **sans SMTP personnel seuls les membres de l'équipe du projet reçoivent les e-mails** (à configurer avant le lancement : `docs/GUIDE-SUPABASE.md` §4.2). Pour Google et Apple, suis les guides Supabase (identifiants OAuth Google, Services ID Apple) puis active-les.
 6. Dans l'app : copie `.env.example` en `.env.local` et remplis `EXPO_PUBLIC_SUPABASE_URL` et `EXPO_PUBLIC_SUPABASE_ANON_KEY` (ou `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`).
 
 ## Vérifier le schéma

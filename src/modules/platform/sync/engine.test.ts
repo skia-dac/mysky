@@ -7,11 +7,12 @@ import {
   updateSubject,
 } from '@/modules/academic';
 import { createNote, deleteNote, listNotes } from '@/modules/productivity';
+import type { Db } from '@/shared/db';
 import { FakeServer } from '@/test/fakeServer';
 import { createTestDb } from '@/test/memoryDb';
 
 import { canRestore, ignoreConflict, listConflicts, restoreConflict } from './conflicts';
-import { conflictCount, pendingCount, syncOnce } from './engine';
+import { conflictCount, pendingCount, repairStuckRows, syncOnce } from './engine';
 
 const subject = { name: 'Maths', colorId: 'blue' };
 
@@ -383,5 +384,113 @@ describe('synchronisation', () => {
     expect(await pendingCount(b)).toBe(0);
     a.close();
     b.close();
+  });
+});
+
+describe('app fermée au milieu d’une synchronisation', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-09-24T08:00:00.000Z') }));
+  afterEach(() => jest.useRealTimers());
+
+  /** Une base qui « meurt » à la première écriture correspondante, comme une app fermée. */
+  function dyingAt(db: Db, pattern: RegExp): Db {
+    const wrap = (inner: Db): Db => ({
+      ...inner,
+      runAsync: async (source, params) => {
+        if (pattern.test(source)) throw new Error('app fermée');
+        return inner.runAsync(source, params);
+      },
+      withExclusiveTransactionAsync: (task) =>
+        inner.withExclusiveTransactionAsync((txn) => task(wrap(txn))),
+    });
+    return wrap(db);
+  }
+
+  const state = (db: Db) =>
+    db.getFirstAsync<{ name: string; version: number; sync_status: string }>(
+      'SELECT name, version, sync_status FROM subjects',
+      [],
+    );
+
+  it('pendant le marquage « synchronisé » : la file reste entière, puis tout se rattrape', async () => {
+    const server = new FakeServer();
+    const a = await createTestDb();
+    const b = await createTestDb();
+    const id = await createSubject(a, subject);
+    await expect(
+      syncOnce(dyingAt(a, /SET version = \?, sync_status/), server.remote()),
+    ).rejects.toThrow('app fermée');
+    expect(await pendingCount(a)).toBe(1);
+
+    await syncOnce(a, server.remote());
+    expect(await state(a)).toEqual({ name: 'Maths', version: 1, sync_status: 'synced' });
+
+    await syncOnce(b, server.remote());
+    jest.setSystemTime(new Date('2026-09-24T09:00:00.000Z'));
+    await updateSubject(b, id, { ...subject, name: 'Vu sur B' });
+    await syncOnce(b, server.remote());
+    await syncOnce(a, server.remote());
+    expect((await state(a))?.name).toBe('Vu sur B');
+    expect(await conflictCount(a)).toBe(0);
+    a.close();
+    b.close();
+  });
+
+  it('pendant la réécriture de la file : la modification la plus récente part quand même', async () => {
+    const server = new FakeServer();
+    const a = await createTestDb();
+    const b = await createTestDb();
+    const id = await createSubject(a, subject);
+    await syncOnce(a, server.remote());
+    await syncOnce(b, server.remote());
+    jest.setSystemTime(new Date('2026-09-24T09:00:00.000Z'));
+    await updateSubject(b, id, { ...subject, name: 'Modif B' });
+    await syncOnce(b, server.remote());
+    jest.setSystemTime(new Date('2026-09-24T10:00:00.000Z'));
+    await updateSubject(a, id, { ...subject, name: 'Dernière modif A' });
+
+    await expect(syncOnce(dyingAt(a, /INSERT INTO sync_outbox/), server.remote())).rejects.toThrow(
+      'app fermée',
+    );
+    expect(await pendingCount(a)).toBe(1);
+
+    await syncOnce(a, server.remote());
+    expect(server.rows('subjects')[0]!.name).toBe('Dernière modif A');
+    expect(await pendingCount(a)).toBe(0);
+    a.close();
+    b.close();
+  });
+
+  it.each(['pending_create', 'pending_update'])(
+    'ligne déjà bloquée par une ancienne version (%s, file vide) : réparée et envoyée',
+    async (status) => {
+      const server = new FakeServer();
+      const a = await createTestDb();
+      const id = await createSubject(a, subject);
+      await syncOnce(a, server.remote());
+      jest.setSystemTime(new Date('2026-09-24T09:00:00.000Z'));
+      await updateSubject(a, id, { ...subject, name: 'Jamais envoyée' });
+      await a.runAsync('DELETE FROM sync_outbox', []);
+      await a.runAsync('UPDATE subjects SET sync_status = ?', [status]);
+
+      await syncOnce(a, server.remote());
+      expect(server.rows('subjects')[0]!.name).toBe('Jamais envoyée');
+      expect((await state(a))?.sync_status).toBe('synced');
+      expect(await repairStuckRows(a)).toBe(0);
+      a.close();
+    },
+  );
+
+  it('suppression bloquée : renvoyée au serveur ; base saine : rien n’est remis dans la file', async () => {
+    const server = new FakeServer();
+    const a = await createTestDb();
+    const note = await createNote(a, { title: 'À supprimer', content: '' });
+    expect(await repairStuckRows(a)).toBe(0);
+    await syncOnce(a, server.remote());
+    await deleteNote(a, note);
+    await a.runAsync('DELETE FROM sync_outbox', []);
+
+    await syncOnce(a, server.remote());
+    expect(server.rows('notes')[0]!.deleted_at).toBeTruthy();
+    a.close();
   });
 });

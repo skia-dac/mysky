@@ -86,7 +86,29 @@ connecter. À la fin, la fonction apparaît dans **Edge Functions**.
    production, pas dans Expo Go (voir `docs/CHECKLIST-APPAREIL.md`). Pour les activer plus tard,
    suis les guides Supabase « Login with Google » et « Login with Apple ».
 
-### 4.2 Adresses de retour (Redirect URLs)
+### 4.2 Envoi des e-mails (SMTP) : obligatoire avant d'ouvrir l'app au public
+
+Sans serveur d'envoi à toi, Supabase n'envoie les e-mails (confirmation, mot de passe oublié)
+**qu'aux membres de l'équipe de ton projet**, et **2 par heure** au plus (limite actuelle, elle peut
+changer). C'est suffisant pour tes propres essais ; tous les autres utilisateurs ne recevront rien et
+ne pourront pas confirmer leur compte.
+Source : <https://supabase.com/docs/guides/auth/auth-smtp>.
+
+1. Crée un compte chez un service d'envoi d'e-mails (Resend, Brevo, Amazon SES, Postmark…).
+2. Ajoute-y **ton nom de domaine** et les enregistrements DNS demandés (SPF, DKIM, et si possible
+   DMARC), puis attends qu'il soit validé. Sinon les e-mails finissent en spam ou sont refusés.
+3. Récupère les informations SMTP : serveur (host), port, utilisateur, mot de passe.
+4. Dans Supabase, **Authentication** › **Emails** › **SMTP Settings** : active **Enable custom SMTP**,
+   remplis ces champs, l'adresse d'expéditeur (ex. `ne-pas-repondre@ton-domaine`) et le nom
+   (`MySky`), puis **Save**.
+5. **Authentication** › **Rate Limits** : la limite passe à 30 e-mails par heure ; augmente-la avant
+   un lancement.
+6. Vérifie : crée un compte avec une adresse qui **n'est pas** membre de ton équipe Supabase.
+
+> Le mot de passe SMTP est un secret : il se saisit **seulement** dans Supabase, jamais dans
+> `.env.local`, le code ou une variable `EXPO_PUBLIC_*`.
+
+### 4.3 Adresses de retour (Redirect URLs)
 
 Le lien reçu par e-mail (confirmation, mot de passe oublié) doit rouvrir l'app. Le code construit
 ces adresses avec `Linking.createURL('auth/callback')` et `Linking.createURL('auth/reset')`
@@ -188,7 +210,8 @@ Pendant que le serveur tourne, la touche **s** bascule entre build de développe
 |---|---|
 | « Comptes pas encore disponibles » | `.env.local` mal nommé, mal rempli ou serveur pas relancé avec `--clear` |
 | L'app plante au démarrage après l'ajout de l'URL | l'URL ne commence pas par `https://` |
-| Le lien de l'e-mail ouvre une page d'erreur | adresse de retour manquante (étape 4.2), ou lien ouvert sur le PC au lieu du téléphone |
+| Le lien de l'e-mail ouvre une page d'erreur | adresse de retour manquante (étape 4.3), ou lien ouvert sur le PC au lieu du téléphone |
+| L'e-mail de confirmation n'arrive pas | SMTP pas configuré : seuls les membres de l'équipe du projet reçoivent des e-mails, 2 par heure (étape 4.2) |
 | « Supprimer mon compte » échoue | fonction `delete-account` pas déployée (étape 3) |
 | Rien n'arrive dans les tables | SQL de l'étape 2 pas exécuté (ou ancienne version) : relance-le |
 

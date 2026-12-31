@@ -15,6 +15,11 @@ import { spawnSync } from 'node:child_process';
 const IGNORED = new Set([
   'GHSA-vcc3-ghjq-m6fr', // decode-uri-component : décodage exponentiel
   'GHSA-qr28-fpjm-wq7f', // decode-uri-component : remplacement quadratique
+  // domutils@3, via react-native-svg@15 › css-select@5. Code utilisé seulement par
+  // `react-native-svg/css`, interdit par ESLint et absent du bundle. À RETIRER dès que
+  // react-native-svg prend domutils >= 4.1.
+  'GHSA-42h4-gpjh-8xhf', // domutils : removeSubsets() lent
+  'GHSA-67qx-9g9r-35qr', // domutils : getFeed() multiplie les médias
 ]);
 const LEVELS = { info: 0, low: 1, moderate: 2, high: 3, critical: 4 };
 const THRESHOLD = LEVELS.high;

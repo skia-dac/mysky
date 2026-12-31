@@ -37,6 +37,11 @@ module.exports = defineConfig([
                 "Depuis le SDK 56, expo-router refuse react-navigation : importe depuis 'expo-router/react-navigation' (ou 'expo-router/js-tabs').",
             },
             {
+              group: ['react-native-svg/css'],
+              message:
+                'Embarque css-select et domutils, qui ont des failles connues (docs/SECURITY.md §6).',
+            },
+            {
               group: ['expo-router/build/*'],
               message:
                 "Chemin interne d'expo-router, qui change sans prévenir : importe depuis 'expo-router', 'expo-router/js-tabs' ou 'expo-router/react-navigation'.",

@@ -562,11 +562,22 @@ check(
   readBack,
 );
 
+await db.query('update public.feedback set screenshot_path = $2 where id = $1', [
+  fbA,
+  `${A}/capture.jpg`,
+]);
 await db.exec(`delete from auth.users where id = '${A}'`);
 const left = (await db.query('select count(*)::int as n from public.subjects')).rows[0].n;
 check('supprimer le compte supprime ses lignes', left === 0, left);
-const kept = (await db.query('select user_id from public.feedback where id = $1', [fbA])).rows[0];
+const kept = (
+  await db.query('select user_id, screenshot_path from public.feedback where id = $1', [fbA])
+).rows[0];
 check('supprimer le compte garde ses retours, sans lien au compte', kept?.user_id === null, kept);
+check(
+  'supprimer le compte efface le chemin de la capture (il contient l’id du compte)',
+  kept?.screenshot_path === null,
+  kept,
+);
 
 await db.close();
 if (failures > 0) {

@@ -111,7 +111,7 @@ Pourquoi : corriger les problèmes et améliorer l'app. Base légale : ton conse
 
 Où : chez notre hébergeur Supabase (même région que les comptes), lisible seulement par l'équipe MySky. Si l'app n'est reliée à aucun serveur, le retour part depuis ta messagerie vers kamgayvanarmel@gmail.com.
 
-Durée : jusqu'à son traitement, 12 mois au plus. Si tu supprimes ton compte, tes retours sont gardés sans lien avec lui ; l'e-mail de contact que tu as donné y reste. Pour faire effacer un retour envoyé, écris-nous.
+Durée : jusqu'à son traitement, 12 mois au plus. Si tu supprimes ton compte, tes captures sont effacées et tes retours sont gardés sans lien avec lui ; l'e-mail de contact que tu as donné y reste. Pour faire effacer un retour envoyé, écris-nous.
 ### Modifications de cette politique
 
 La date de dernière mise à jour est indiquée en haut. Si cette politique change de façon importante, tu en seras informé dans l'app.
@@ -225,7 +225,7 @@ Why: to fix problems and improve the app. Legal basis: your consent, given by se
 
 Where: with our host Supabase (same region as accounts), readable only by the MySky team. If the app is not linked to any server, the feedback is sent from your mail app to kamgayvanarmel@gmail.com.
 
-How long: until it is handled, 12 months at most. If you delete your account, your feedback is kept without any link to it; the contact email you gave stays with it. To have sent feedback erased, write to us.
+How long: until it is handled, 12 months at most. If you delete your account, your screenshots are erased and your feedback is kept without any link to it; the contact email you gave stays with it. To have sent feedback erased, write to us.
 ### Changes to this policy
 
 The date of the last update is shown at the top. If this policy changes in an important way, you will be told in the app.

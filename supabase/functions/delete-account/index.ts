@@ -1,10 +1,11 @@
 // Supabase Edge Function « delete-account » (Deno) : supprime le compte de l'utilisateur connecté.
 // - Vérifie le jeton de l'utilisateur (on ne supprime que SON compte).
-// - Efface ses fichiers du bucket, puis son compte : ses lignes partent en cascade (user_id → auth.users).
+// - Efface ses fichiers (pièces jointes, photo, captures de ses retours), puis son compte : ses lignes partent en cascade (user_id → auth.users).
 // La clé service_role est lue côté serveur (variable fournie par Supabase), jamais dans l'app.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-const BUCKET = 'mysky-files';
+/** Tous les buckets où un compte a un dossier `<id>/` : à compléter si un bucket est ajouté. */
+const BUCKETS = ['mysky-files', 'mysky-feedback'];
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -35,29 +36,33 @@ Deno.serve(async (req: Request) => {
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
 
   // Fichiers : liste récursive du dossier de l'utilisateur, puis suppression par lots.
-  const paths: string[] = [];
-  async function collect(prefix: string): Promise<void> {
+  async function collect(bucket: string, prefix: string, paths: string[]): Promise<void> {
     for (let offset = 0; ; offset += 1000) {
       const { data: items, error: listError } = await admin.storage
-        .from(BUCKET)
+        .from(bucket)
         .list(prefix, { limit: 1000, offset });
       if (listError) throw listError;
       if (!items || items.length === 0) return;
       for (const item of items) {
         const path = `${prefix}/${item.name}`;
-        if (item.id === null) await collect(path);
+        if (item.id === null) await collect(bucket, path, paths);
         else paths.push(path);
       }
       if (items.length < 1000) return;
     }
   }
+  let files = 0;
   try {
-    await collect(userId);
-    for (let i = 0; i < paths.length; i += 500) {
-      const { error: removeError } = await admin.storage
-        .from(BUCKET)
-        .remove(paths.slice(i, i + 500));
-      if (removeError) throw removeError;
+    for (const bucket of BUCKETS) {
+      const paths: string[] = [];
+      await collect(bucket, userId, paths);
+      for (let i = 0; i < paths.length; i += 500) {
+        const { error: removeError } = await admin.storage
+          .from(bucket)
+          .remove(paths.slice(i, i + 500));
+        if (removeError) throw removeError;
+      }
+      files += paths.length;
     }
   } catch (_e) {
     return json({ error: 'files_not_deleted' }, 500);
@@ -65,5 +70,5 @@ Deno.serve(async (req: Request) => {
 
   const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
   if (deleteError) return json({ error: 'account_not_deleted' }, 500);
-  return json({ ok: true, files: paths.length });
+  return json({ ok: true, files });
 });

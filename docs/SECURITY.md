@@ -119,7 +119,7 @@ La CI GitHub (`.github/workflows/ci.yml`) relance tout à chaque push et pull re
 - **Contenu envoyé** : type, partie, message, « bloquant », e-mail de contact **seulement s'il est saisi**, version de l'app, système, langue, et depuis l'`ErrorBoundary` le **nom** de l'erreur (`TypeError`), jamais son message ni une donnée. `device_ref` = identifiant aléatoire créé une fois dans `app_settings`, jamais un identifiant matériel.
 - **Serveur** : `public.feedback` avec RLS activée **sans aucune policy** et tous les droits retirés à `anon` / `authenticated` : personne ne lit depuis l'app. Écriture seule par `mysky_submit_feedback` (`security definer`, `search_path = public`) qui revalide chaque champ, pose `user_id = auth.uid()` (null sans compte, jamais fourni par le téléphone), refuse au-delà de **5 retours par heure** par compte (ou par `device_ref` sans compte) et ignore un id déjà reçu (renvoi après coupure). Limite connue : sans compte, un `device_ref` peut être changé ; la fonction reste bornée (taille des champs) et ne donne accès à rien.
 - **Captures** : bucket privé `mysky-feedback` (5 Mo, images seulement), dépôt par un compte connecté dans son dossier `<uid>/` uniquement, **aucune lecture**. Sans compte, la capture n'est pas envoyée (dit à l'écran).
-- **Suppression du compte** : la ligne serveur reste, `user_id` passe à null (`on delete set null`) ; conservation jusqu'à traitement, 12 mois au plus (politique de confidentialité, section « Donner mon avis »).
+- **Suppression du compte** : les captures sont supprimées du bucket par `delete-account` ; la ligne serveur reste, `user_id` passe à null (`on delete set null`) et un déclencheur efface `screenshot_path` (il contient l'id du compte) ; conservation jusqu'à traitement, 12 mois au plus (politique de confidentialité, section « Donner mon avis »).
 - **Sans serveur configuré** : repli `mailto:` vers l'adresse de contact publique ; rien n'est envoyé sans l'action de l'utilisateur dans sa messagerie.
 - **Erreurs** : codes courts gardés localement (`network`, `rate_limited`…), messages traduits à l'écran, jamais de message technique.
 
@@ -130,16 +130,17 @@ La CI GitHub (`.github/workflows/ci.yml`) relance tout à chaque push et pull re
 
 ## 6. Alertes de sécurité connues et acceptées
 
-Au 7 novembre 2026 (Expo SDK 57.0.32, après `npx expo install --fix` et `npm audit fix` sans `--force`), `npm audit --omit=dev` ne signale plus que des alertes faibles et modérées, **plus une seule chaîne de niveau élevé** acceptée temporairement :
+Au 31 décembre 2026 (Expo SDK 57.0.32, après `npx expo install --fix` et `npm audit fix` sans `--force`), `npm audit --omit=dev` ne signale plus que des alertes faibles et modérées, **plus deux chaînes de niveau élevé** acceptées temporairement :
 
 | Paquet | Pourquoi c'est accepté |
 |---|---|
 | `decode-uri-component@0.2` (via `expo-router@57` → `query-string@7`) — advisories **GHSA-vcc3-ghjq-m6fr** et **GHSA-qr28-fpjm-wq7f** (élevé) | Risque de lenteur (déni de service) sur un lien profond mal formé, sur le seul téléphone qui l'ouvre ; aucune donnée exposée. La version corrigée (`0.5.1`) est un module ESM que `query-string@7` charge avec `require` : un `overrides` a été essayé et casse Node et Jest (`decodeComponent is not a function`, `Unexpected token 'export'`). La correction arrive avec `expo-router` 58. |
+| `css-select@5`, `domutils@3` (via `react-native-svg@15`) — advisories **GHSA-42h4-gpjh-8xhf** et **GHSA-67qx-9g9r-35qr** (élevé) | Lenteur (déni de service) en analysant un document très imbriqué. Ce code ne sert qu'à `react-native-svg/css` (SVG avec feuille de style), que MySky n'utilise pas : il est **absent du bundle** (vérifié le 31 décembre 2026) et ESLint interdit cet import. La correction (`domutils` 4.1) est un module ESM, que `react-native-svg` 15.16.2 (dernière version) ne prend pas encore. |
 | `glob`, `minimatch` (via `@expo/fingerprint`, outils Expo) ; `deepmerge` (via Jest) | Modérés ou faibles, utilisés uniquement par les outils de construction ou de test, pas dans l'app installée. |
 
-`npm run audit:prod` lance `scripts/audit-prod.mjs` : il lit `npm audit --omit=dev --json`, ignore **uniquement** les deux advisories ci-dessus et les alertes qui n'existent qu'à cause d'elles (`query-string`, `expo-router`), et **échoue sur toute autre faille élevée ou critique**. La CI reste donc bloquante au niveau élevé.
+`npm run audit:prod` lance `scripts/audit-prod.mjs` : il lit `npm audit --omit=dev --json`, ignore **uniquement** les quatre advisories ci-dessus et les alertes qui n'existent qu'à cause d'elles (`query-string`, `expo-router`, `css-select`), et **échoue sur toute autre faille élevée ou critique**. La CI reste donc bloquante au niveau élevé.
 
-**À retirer au passage au SDK 58** : supprimer les deux identifiants de `IGNORED` dans `scripts/audit-prod.mjs` (ou revenir à `npm audit --omit=dev --audit-level=high`) et mettre à jour ce tableau.
+**À retirer au passage au SDK 58** : supprimer les deux identifiants `decode-uri-component` de `IGNORED` dans `scripts/audit-prod.mjs` (ou revenir à `npm audit --omit=dev --audit-level=high`) et mettre à jour ce tableau.
 
 `npm audit fix --force` n'est **pas** une solution : il installerait des versions d'Expo incompatibles. On met à jour avec `npx expo install --fix` à chaque nouveau SDK.
 
