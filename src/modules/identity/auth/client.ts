@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 
 import { accountsConfigured, env } from '@/shared/config/env';
 
+import { fetchWithTimeout } from './fetchWithTimeout';
 import { secureSessionStorage } from './secureStorage';
 
 let client: SupabaseClient | null = null;
@@ -35,6 +36,7 @@ export function getSupabase(): SupabaseClient | null {
       detectSessionInUrl: false,
       flowType: 'pkce',
     },
+    global: { fetch: fetchWithTimeout },
   });
   // Rafraîchissement du jeton seulement quand l'app est au premier plan (recommandation Supabase).
   AppState.addEventListener('change', (state) => {

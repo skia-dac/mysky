@@ -6,8 +6,10 @@ import {
   countUserItems,
   getAccountReminderSnoozedAt,
   pendingCount,
+  pendingFileCount,
   setAccountReminderSnoozedAt,
   shouldShowAccountReminder,
+  syncBlock,
   useSyncStatus,
 } from '@/modules/platform';
 import { useDb, useLiveQuery, type Db } from '@/shared/db';
@@ -45,6 +47,7 @@ type Info = {
   owner: string | null;
   lastSyncAt: string | null;
   pending: number;
+  pendingFiles: number;
   items: number;
   snoozedAt: string | null;
 };
@@ -54,6 +57,7 @@ async function readInfo(db: Db): Promise<Info> {
     owner: await getAccountOwner(db),
     lastSyncAt: await getLastSyncAt(db),
     pending: await pendingCount(db),
+    pendingFiles: await pendingFileCount(db),
     items: await countUserItems(db),
     snoozedAt: await getAccountReminderSnoozedAt(db),
   };
@@ -72,7 +76,7 @@ export function useAccountBackup() {
   const now = useNow(60_000);
   const info = useLiveQuery(
     readInfo,
-    ['app_settings', 'sync_outbox', ...COUNTED_TABLES],
+    ['app_settings', 'sync_outbox', 'attachments', 'profiles', ...COUNTED_TABLES],
     // La date de dernière synchro est écrite sans notification : on relit à chaque fin de synchro.
     [sync.state],
   );
@@ -90,6 +94,8 @@ export function useAccountBackup() {
     mode,
     lastSyncAt: data?.lastSyncAt ?? null,
     pending: data?.pending ?? 0,
+    pendingFiles: data?.pendingFiles ?? 0,
+    blocked: syncBlock(sync),
     syncing: sync.state === 'syncing',
     showReminder:
       !!data &&

@@ -13,8 +13,9 @@ import { AppText, Button, Card, showError, TextButton, useSave } from '@/shared/
 /**
  * Compte connecté sans accord enregistré (Google, Apple) : on le demande avant tout envoi.
  * Tant qu'il manque, les données restent sur le téléphone.
+ * `onAccepted` : après l'enregistrement (ex. relancer la synchronisation que le serveur refusait).
  */
-export function ConsentCard() {
+export function ConsentCard({ onAccepted }: { onAccepted?: () => void }) {
   const { t } = useTranslation();
   const { spacing } = useTheme();
   const after = useAfterSignIn();
@@ -37,6 +38,7 @@ export function ConsentCard() {
             void run(async () => {
               await saveConsent(consent);
               await after();
+              onAccepted?.();
             })
           }
         />

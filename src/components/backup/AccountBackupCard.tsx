@@ -71,13 +71,24 @@ export function AccountBackupCard() {
     );
   }
 
+  const allSent = backup.pending + backup.pendingFiles === 0 && !backup.blocked;
   const saving = busy || backup.syncing;
   const saveNow = async () => {
     if (busy) return;
     setBusy(true);
     try {
       const result = await backup.saveNow();
-      if (result.kind === 'saved') {
+      if (result.kind === 'saved' && result.pending + result.files > 0) {
+        showToast(
+          {
+            title: t('accountBackup.partialToast'),
+            detail: result.pending
+              ? t('sync.pending', { count: result.pending })
+              : t('sync.pendingFiles', { count: result.files }),
+          },
+          { tone: 'warning' },
+        );
+      } else if (result.kind === 'saved') {
         showToast(
           {
             title: t('accountBackup.savedToast'),
@@ -89,6 +100,8 @@ export function AccountBackupCard() {
         showToast(t('accountBackup.offline'));
       } else if (result.kind === 'otherAccount') {
         showError('accountBackup.otherMessage');
+      } else if (result.kind === 'updateRequired' || result.kind === 'consentRequired') {
+        showError(`sync.${result.kind}`);
       } else {
         showError('accountBackup.error');
       }
@@ -101,7 +114,11 @@ export function AccountBackupCard() {
     <Card>
       <View style={{ gap: spacing.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-          <IconBadge icon="cloud" color="success" background="successSoft" />
+          {allSent ? (
+            <IconBadge icon="cloud" color="success" background="successSoft" />
+          ) : (
+            <IconBadge icon="cloud" color="warning" background="warningSoft" />
+          )}
           <AppText variant="bodyStrong" style={{ flex: 1 }}>
             {t('accountBackup.savedTitle')}
           </AppText>
@@ -121,6 +138,16 @@ export function AccountBackupCard() {
               {t('sync.pending', { count: backup.pending })}
             </AppText>
           ) : null}
+          {backup.pendingFiles > 0 ? (
+            <AppText variant="caption" color="warning">
+              {t('sync.pendingFiles', { count: backup.pendingFiles })}
+            </AppText>
+          ) : null}
+          {backup.blocked ? (
+            <AppText variant="caption" color="warning">
+              {t(`sync.${backup.blocked}`)}
+            </AppText>
+          ) : null}
           <AppText variant="caption" color="muted">
             {t('accountBackup.filesHint')}
           </AppText>
@@ -131,6 +158,12 @@ export function AccountBackupCard() {
           accessibilityState={{ busy: saving }}
           onPress={() => void saveNow()}
         />
+        {backup.blocked === 'consentRequired' ? (
+          <TextButton
+            label={t('accountBackup.openAccount')}
+            onPress={() => router.push('/account')}
+          />
+        ) : null}
       </View>
     </Card>
   );

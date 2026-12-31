@@ -22,6 +22,8 @@ const state = (patch: Partial<State>): State => ({
   mode: 'signedOut',
   lastSyncAt: null,
   pending: 0,
+  pendingFiles: 0,
+  blocked: null,
   syncing: false,
   showReminder: false,
   saveNow: jest.fn(),
@@ -57,7 +59,12 @@ describe('Réglages › Mes données : carte de sauvegarde', () => {
 
   it('avec un compte : sauvegardé, modifications en attente, « Sauvegarder maintenant » réussi', async () => {
     const saveNow = jest.fn(() =>
-      Promise.resolve({ kind: 'saved' as const, at: '2026-11-08T10:00:00.000Z', pending: 0 }),
+      Promise.resolve({
+        kind: 'saved' as const,
+        at: '2026-11-08T10:00:00.000Z',
+        pending: 0,
+        files: 0,
+      }),
     );
     hook.mockReturnValue(
       state({ mode: 'account', lastSyncAt: '2026-11-08T09:00:00.000Z', pending: 2, saveNow }),
@@ -72,6 +79,40 @@ describe('Réglages › Mes données : carte de sauvegarde', () => {
       expect.objectContaining({ title: 'Sauvegardé' }),
       expect.objectContaining({ tone: 'success' }),
     );
+  });
+
+  it('un fichier n’est pas parti : ne dit pas « Sauvegardé »', async () => {
+    const saveNow = jest.fn(() =>
+      Promise.resolve({
+        kind: 'saved' as const,
+        at: '2026-11-08T10:00:00.000Z',
+        pending: 0,
+        files: 1,
+      }),
+    );
+    hook.mockReturnValue(state({ mode: 'account', pendingFiles: 1, saveNow }));
+    await render(<AccountBackupCard />);
+    expect(screen.getByText('1 fichier à envoyer')).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByText('Sauvegarder maintenant')));
+    expect(showToast).toHaveBeenCalledWith(
+      { title: 'Pas encore tout sauvegardé', detail: '1 fichier à envoyer' },
+      { tone: 'warning' },
+    );
+  });
+
+  it('serveur qui refuse : dit quoi faire (mettre à jour, ou compléter l’accord sur la page Compte)', async () => {
+    const saveNow = jest.fn(() => Promise.resolve({ kind: 'updateRequired' as const }));
+    hook.mockReturnValue(state({ mode: 'account', blocked: 'updateRequired', saveNow }));
+    const view = await render(<AccountBackupCard />);
+    expect(screen.getByText(/Mets MySky à jour/)).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByText('Sauvegarder maintenant')));
+    expect(showError).toHaveBeenCalledWith('sync.updateRequired');
+
+    hook.mockReturnValue(state({ mode: 'account', blocked: 'consentRequired' }));
+    await view.rerender(<AccountBackupCard />);
+    expect(screen.getByText(/compléter l’accord/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Ouvrir Compte et synchronisation'));
+    expect(router.push).toHaveBeenCalledWith('/account');
   });
 
   it('hors ligne : dit que la sauvegarde se fera à la connexion', async () => {

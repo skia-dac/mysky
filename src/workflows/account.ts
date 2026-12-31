@@ -8,7 +8,7 @@ import {
   setOnboardingDone,
   signOut,
 } from '@/modules/identity';
-import { conflictCount, pendingCount, runSync } from '@/modules/platform';
+import { conflictCount, pendingCount, pendingFileCount, runSync } from '@/modules/platform';
 import type { Db } from '@/shared/db';
 import { logger } from '@/shared/logger';
 
@@ -56,12 +56,16 @@ export async function fillProfileFromSignUp(
 }
 
 /**
- * Ce que le serveur n'a pas encore : modifications en attente d'envoi et conflits non réglés
- * (la version gardée de côté n'existe que sur ce téléphone). Effacer le téléphone les perdrait.
+ * Ce que le serveur n'a pas encore : modifications et fichiers en attente d'envoi, et conflits non
+ * réglés (la version gardée de côté n'existe que sur ce téléphone). Effacer le téléphone les perdrait.
  */
 export async function unsyncedCount(db: Db): Promise<number> {
-  const [pending, conflicts] = await Promise.all([pendingCount(db), conflictCount(db)]);
-  return pending + conflicts;
+  const [pending, conflicts, files] = await Promise.all([
+    pendingCount(db),
+    conflictCount(db),
+    pendingFileCount(db),
+  ]);
+  return pending + conflicts + files;
 }
 
 /**

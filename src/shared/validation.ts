@@ -62,7 +62,7 @@ export function isValidationError(error: unknown): error is ValidationError {
   return error instanceof ValidationError;
 }
 
-const MESSAGE_PREFIXES = ['validation.', 'money.', 'auth.'];
+const MESSAGE_PREFIXES = ['validation.', 'money.', 'auth.', 'consent.'];
 
 /** Un message zod par défaut (technique, en anglais) devient « Valeur non valide ». */
 function userMessage(message: string): string {

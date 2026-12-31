@@ -1,10 +1,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Directory, File, Paths } from 'expo-file-system';
 
-import { nowIso, type Db } from '@/shared/db';
+import { newId, nowIso, type Db } from '@/shared/db';
+import { AppError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
+import { startDeadline } from '@/shared/timeout';
 
+import { attachmentExists } from '../files/attachments';
+import { isNetworkError } from './remote';
 import { FILES_BUCKET } from './serverSchema';
+
+/** Téléchargement d'un fichier (25 Mo au plus) : abandonné après 5 min. */
+export const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
 
 /** Opérations sur les fichiers, séparées pour pouvoir être remplacées dans les tests. */
 export type FileStore = {
@@ -17,13 +24,7 @@ export type FileStore = {
 export function supabaseFileStore(client: SupabaseClient): FileStore {
   const bucket = () => client.storage.from(FILES_BUCKET);
   return {
-    existsLocally: (path) => {
-      try {
-        return new File(Paths.document, path).exists;
-      } catch {
-        return false;
-      }
-    },
+    existsLocally: attachmentExists,
     async upload(remotePath, localPath) {
       const file = new File(Paths.document, localPath);
       const bytes = await file.bytes();
@@ -35,10 +36,28 @@ export function supabaseFileStore(client: SupabaseClient): FileStore {
     },
     async download(remotePath, localPath) {
       const { data, error } = await bucket().createSignedUrl(remotePath, 120);
+      if (error && isNetworkError(error)) throw error;
       if (error || !data) return false; // pas encore envoyé par l'autre appareil
       const target = new File(Paths.document, localPath);
       new Directory(target.parentDirectory.uri).create({ intermediates: true, idempotent: true });
-      await File.downloadFileAsync(data.signedUrl, target, { idempotent: true });
+      // D'abord dans le cache : une coupure ne doit pas laisser un fichier incomplet à sa place,
+      // il serait ensuite pris pour le bon et envoyé au serveur.
+      const partial = new File(Paths.cache, `download-${newId()}`);
+      const deadline = startDeadline(DOWNLOAD_TIMEOUT_MS);
+      try {
+        await deadline.race(
+          File.downloadFileAsync(data.signedUrl, partial, {
+            idempotent: true,
+            signal: deadline.signal,
+          }),
+        );
+        await partial.move(target, { overwrite: true });
+      } catch (e) {
+        if (partial.exists) partial.delete();
+        throw e;
+      } finally {
+        deadline.clear();
+      }
       return true;
     },
     async remove(remotePath) {
@@ -46,6 +65,30 @@ export function supabaseFileStore(client: SupabaseClient): FileStore {
       if (error) throw error;
     },
   };
+}
+
+/** Fichiers des lignes vivantes (jamais un chemin qui remonte hors du dossier de l'app). */
+async function livePaths(db: Db): Promise<string[]> {
+  const rows = await db.getAllAsync<{ path: string }>(
+    `SELECT local_path AS path FROM attachments WHERE deleted_at IS NULL
+     UNION SELECT photo_path AS path FROM profiles WHERE deleted_at IS NULL AND photo_path IS NOT NULL`,
+    [],
+  );
+  return rows.map((r) => r.path).filter((p) => p && !p.includes('..'));
+}
+
+async function sentPaths(db: Db): Promise<Set<string>> {
+  const rows = await db.getAllAsync<{ path: string }>('SELECT path FROM sync_files', []);
+  return new Set(rows.map((r) => r.path));
+}
+
+/** Fichiers présents ici et pas encore sur le serveur : effacer le téléphone les perdrait. */
+export async function pendingFileCount(
+  db: Db,
+  existsLocally: (path: string) => boolean = attachmentExists,
+): Promise<number> {
+  const sent = await sentPaths(db);
+  return (await livePaths(db)).filter((p) => !sent.has(p) && existsLocally(p)).length;
 }
 
 /**
@@ -58,18 +101,14 @@ export function supabaseFileStore(client: SupabaseClient): FileStore {
  * Chemin sur le serveur : <id utilisateur>/<chemin local> (la règle du bucket l'impose).
  * Les photos de progression physique (habit_checkpoints) ne sont volontairement PAS envoyées :
  * elles restent sur le téléphone.
+ * Sans réseau, on s'arrête au premier échec (20 fichiers feraient attendre 20 délais) : l'erreur
+ * « réseau » met la synchronisation « hors ligne » et la reprise programmée continuera.
  */
 export async function syncFiles(db: Db, userId: string, store: FileStore): Promise<number> {
-  const rows = await db.getAllAsync<{ path: string }>(
-    `SELECT local_path AS path FROM attachments WHERE deleted_at IS NULL
-     UNION SELECT photo_path AS path FROM profiles WHERE deleted_at IS NULL AND photo_path IS NOT NULL`,
-    [],
-  );
-  const done = new Set(
-    (await db.getAllAsync<{ path: string }>('SELECT path FROM sync_files', [])).map((r) => r.path),
-  );
+  const live = await livePaths(db);
+  const done = await sentPaths(db);
   let moved = 0;
-  const alive = new Set(rows.map((r) => r.path));
+  const alive = new Set(live);
   // Déjà envoyé mais plus référencé par une ligne vivante : on l'efface aussi du serveur.
   for (const path of done) {
     if (!path || alive.has(path) || path.includes('..')) continue;
@@ -78,11 +117,10 @@ export async function syncFiles(db: Db, userId: string, store: FileStore): Promi
       await db.runAsync('DELETE FROM sync_files WHERE path = ?', [path]);
       moved++;
     } catch (e) {
-      logger.error(e, { where: 'syncFiles.remove' });
+      onFileError(e, 'syncFiles.remove');
     }
   }
-  for (const { path } of rows) {
-    if (!path || path.includes('..')) continue;
+  for (const path of live) {
     const local = store.existsLocally(path);
     if (done.has(path) && local) continue;
     const remote = `${userId}/${path}`;
@@ -95,8 +133,14 @@ export async function syncFiles(db: Db, userId: string, store: FileStore): Promi
       ]);
       moved++;
     } catch (e) {
-      logger.error(e, { where: 'syncFiles' });
+      onFileError(e, 'syncFiles');
     }
   }
   return moved;
+}
+
+/** Un fichier en échec n'arrête pas les autres, sauf si c'est le réseau qui manque. */
+function onFileError(e: unknown, where: string): void {
+  if (isNetworkError(e)) throw new AppError('network', where, { cause: e });
+  logger.error(e, { where });
 }

@@ -2,7 +2,7 @@ import { setProfilePhoto } from '@/modules/identity';
 import { addAttachment, createNote, removeAttachment } from '@/modules/productivity';
 import { createTestDb } from '@/test/memoryDb';
 
-import { syncFiles, type FileStore } from './files';
+import { pendingFileCount, syncFiles, type FileStore } from './files';
 
 /** Faux serveur de fichiers : ce qui existe sur le téléphone, ce qui est sur le serveur. */
 function fakeStore(localFiles: Set<string>) {
@@ -84,6 +84,33 @@ describe('synchronisation des fichiers', () => {
     };
     expect(await syncFiles(db, 'u1', store)).toBe(0);
     expect(remote.size).toBe(0);
+    db.close();
+  });
+
+  it('sans réseau : s’arrête au premier fichier, compte ceux qui restent, reprend ensuite', async () => {
+    const db = await createTestDb();
+    const noteId = await createNote(db, { title: 'x', content: '' });
+    const paths = ['attachments/n/a.txt', 'attachments/n/b.txt', 'attachments/n/c.txt'];
+    for (const localPath of paths)
+      await addAttachment(db, noteId, {
+        kind: 'file',
+        name: localPath,
+        mimeType: null,
+        size: null,
+        localPath,
+      });
+    // `c` n'est pas sur ce téléphone : il n'est pas « à envoyer ».
+    const { store } = fakeStore(new Set(paths.slice(0, 2)));
+    const upload = store.upload;
+    store.upload = jest.fn(async () => {
+      throw new Error('network timeout');
+    });
+    await expect(syncFiles(db, 'u1', store)).rejects.toMatchObject({ code: 'network' });
+    expect(store.upload).toHaveBeenCalledTimes(1);
+    expect(await pendingFileCount(db, store.existsLocally)).toBe(2);
+    store.upload = upload;
+    expect(await syncFiles(db, 'u1', store)).toBe(2);
+    expect(await pendingFileCount(db, store.existsLocally)).toBe(0);
     db.close();
   });
 

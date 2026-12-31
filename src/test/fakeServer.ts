@@ -20,6 +20,10 @@ export class FakeServer {
   loseNextResponse = false;
   /** Refuse les modifications de ces éléments (comme une contrainte violée sur le serveur). */
   rejectIds = new Set<string>();
+  /** Serveur plus ancien que l'app : tables et colonnes (« table.colonne ») qu'il ne connaît pas. */
+  unknown = new Set<string>();
+  /** Heure du serveur : plafonne `updated_at` à 5 min après, et part avec chaque conflit. */
+  now: string | null = null;
   /** Horodatage fixe pour les prochaines écritures (lignes au même instant), sinon horloge croissante. */
   fixedStamp: string | null = null;
 
@@ -52,8 +56,9 @@ export class FakeServer {
         }
         return out;
       },
-      pull: async (table: SyncedTable, cursor: PullCursor | null, limit) =>
-        this.rows(table)
+      pull: async (table: SyncedTable, cursor: PullCursor | null, limit) => {
+        if (this.unknown.has(table)) return null;
+        return this.rows(table)
           .filter((r) => {
             if (!cursor) return true;
             const at = String(r.server_updated_at);
@@ -67,7 +72,8 @@ export class FakeServer {
               String(a.id).localeCompare(String(b.id)),
           )
           .slice(0, limit)
-          .map((r) => ({ ...r })),
+          .map((r) => ({ ...r }));
+      },
     };
   }
 
@@ -76,15 +82,29 @@ export class FakeServer {
     if (done !== undefined) return { mutation_id: m.mutation_id, status: 'applied', version: done };
     if (this.rejectIds.has(m.entity_id))
       return { mutation_id: m.mutation_id, status: 'rejected', reason: 'not-null violation' };
+    const unknown = this.unknown.has(m.entity)
+      ? m.entity
+      : Object.keys(m.payload).find((c) => this.unknown.has(`${m.entity}.${c}`));
+    if (unknown)
+      return { mutation_id: m.mutation_id, status: 'unsupported', error: `unknown ${unknown}` };
     const t = this.table(m.entity);
     const current = t.get(m.entity_id);
     const payload = { ...m.payload };
     delete payload.id;
     delete payload.version;
+    if (this.now && payload.updated_at) {
+      const cap = new Date(Date.parse(this.now) + 5 * 60_000).toISOString();
+      if (String(payload.updated_at) > cap) payload.updated_at = cap;
+    }
     let version: number;
     if (m.operation === 'create') {
       if (current)
-        return { mutation_id: m.mutation_id, status: 'conflict', server: { ...current } };
+        return {
+          mutation_id: m.mutation_id,
+          status: 'conflict',
+          server: { ...current },
+          ...(this.now ? { server_now: this.now } : {}),
+        };
       else {
         t.set(m.entity_id, {
           ...payload,
@@ -97,7 +117,12 @@ export class FakeServer {
     } else {
       if (!current) return { mutation_id: m.mutation_id, status: 'missing' };
       if (m.base_version !== Number(current.version))
-        return { mutation_id: m.mutation_id, status: 'conflict', server: { ...current } };
+        return {
+          mutation_id: m.mutation_id,
+          status: 'conflict',
+          server: { ...current },
+          ...(this.now ? { server_now: this.now } : {}),
+        };
       version = Number(current.version) + 1;
       t.set(m.entity_id, { ...current, ...payload, version, server_updated_at: this.stamp() });
     }
