@@ -752,10 +752,29 @@
   "data": {
     "title": "My data",
     "wipe": "Delete all my data",
-    "wipeHint": "Erases subjects, classes, notes, tasks, settings, attachments and backups from this phone. Cannot be undone.",
+    "wipeHint": "Erases subjects, classes, notes, tasks, settings, attachments and safety copies from this phone. Cannot be undone.",
     "wipeTitle": "Delete all your data?",
     "wipeMessage": "Everything will be erased from this phone, including the safety copies. This can't be undone.",
-    "wipeConfirm": "Delete everything"
+    "wipeConfirm": "Delete everything",
+    "exportSection": "File of your data",
+    "export": "Export my data",
+    "exportHint": "A file (JSON) with what you saved in MySky, without your settings or attached files. MySky can't read it back: it isn't a safety copy.",
+    "exportTitle": "Export your data?",
+    "exportMessage": "Anyone who gets this file can read everything: notes, mood, weight, money, and even items you deleted. Only send it somewhere you trust.",
+    "exportConfirm": "Export",
+    "exportNote": "Your MySky data, readable by anyone who has this file. Without your settings or attached files. MySky can't read this file back."
+  },
+  "recovery": {
+    "title": "Your data won't open",
+    "message": "The file that holds your data is damaged on this phone.",
+    "copy": "You can start again from the last safety copy: {{date}}. If it can't be read, MySky tries the older ones. What you added since may be missing.",
+    "noCopy": "There is no safety copy on this phone: MySky will start empty.",
+    "account": "If you have an account, what was already sent to your account comes back at the next sync.",
+    "fromCopy": "Start from the last copy",
+    "fromZero": "Start from scratch",
+    "confirmTitle": "Replace the damaged data?",
+    "confirm": "The damaged file is kept aside on this phone, until “Delete all my data”. If no copy can be read, MySky starts empty.",
+    "failed": "The repair didn't work. Close MySky, open it again and retry."
   },
   "backup": {
     "title": "Safety copy on this phone",
@@ -774,6 +793,8 @@
     "restoreTitle": "Restore this backup?",
     "restoreMessage_one": "Your current data will be replaced by the backup from {{date}} ({{count}} item).",
     "restoreMessage_other": "Your current data will be replaced by the backup from {{date}} ({{count}} items).",
+    "restoreAccount": "You are signed in: later changes from your account will come back.",
+    "damaged": "Your data is damaged on this phone. No new copy is made; the older copies are kept.",
     "restoreConfirm": "Restore",
     "restoredTitle": "Data restored",
     "restoredMessage": "Your data has been replaced by the backup.",
@@ -1152,11 +1173,11 @@
     },
     "permissions": {
       "title": "Phone permissions",
-      "body": "MySky asks for a permission only when you need it. Each one is optional:\n\n• Notifications: for your reminders. They are scheduled by the phone itself, without going through the internet.\n• Photos and camera: to attach a picture to a note, pick your profile photo or take your sport progress photos. Only the pictures you choose are copied into the app.\n• Files: to attach a document or restore a backup.\n• Face ID, Touch ID or passcode: only if you turn on the app lock. The check is done by the phone; MySky only receives “succeeded” or “failed”, never your face or fingerprint.\n\nYou can withdraw a permission at any time in your phone settings."
+      "body": "MySky asks for a permission only when you need it. Each one is optional:\n\n• Notifications: for your reminders. They are scheduled by the phone itself, without going through the internet.\n• Photos and camera: to attach a picture to a note, pick your profile photo or take your sport progress photos. Only the pictures you choose are copied into the app.\n• Files: to attach a document.\n• Face ID, Touch ID or passcode: only if you turn on the app lock. The check is done by the phone; MySky only receives “succeeded” or “failed”, never your face or fingerprint.\n\nYou can withdraw a permission at any time in your phone settings."
     },
     "leaves": {
       "title": "What can leave your phone",
-      "body": "Nothing leaves your phone unless you do it:\n\n• Account: if you sign in, your data is synced with the MySky server (see below).\n• Give feedback: only what you choose to send (see “Give feedback”).\n• Error reports: only if you turn them on (see “Error reports”).\n• Sharing: when you share a backup, a note as PDF or your calendar (.ics), you choose the recipient (email, messaging, Files…). That service then applies its own rules. A backup contains all your data in plain form: only send it somewhere you trust.\n• Phone backup: on iPhone, if iCloud backup is on, Apple may include MySky’s data in your device backup, linked to your Apple account. On Android, automatic backup is turned off for MySky."
+      "body": "Nothing leaves your phone unless you do it:\n\n• Account: if you sign in, your data is synced with the MySky server (see below).\n• Give feedback: only what you choose to send (see “Give feedback”).\n• Error reports: only if you turn them on (see “Error reports”).\n• Sharing: when you share the file of your data, a note as PDF, an attachment or your calendar (.ics), you choose the recipient (email, messaging, Files…). That service then applies its own rules. The file of your data can be read by anyone who gets it: only send it somewhere you trust.\n• Phone backup: on iPhone, if iCloud backup is on, Apple may include MySky’s data in your device backup, linked to your Apple account. On Android, automatic backup is turned off for MySky."
     },
     "visible": {
       "title": "Widgets, notifications and lock screen",
@@ -1164,7 +1185,7 @@
     },
     "retention": {
       "title": "Retention and deletion",
-      "body": "Your data is kept as long as you keep it. MySky makes a local backup every day and keeps the last 7.\n\n• You can delete each item from the app.\n• Settings › My data › “Delete all my data” erases everything: the database, attachments, backups and scheduled reminders.\n• Uninstalling MySky also erases its data from the phone (except a possible iCloud backup of your device).\n• Account › “Delete my account” deletes your account and all your data from the server, files included, then from the phone. Otherwise, an account’s data is kept as long as the account exists."
+      "body": "Your data is kept as long as you keep it. MySky makes a safety copy on this phone every day and keeps the last 7. If the file that holds your data is damaged, you can start again from a copy; the damaged file is kept aside on the phone.\n\n• You can delete each item from the app.\n• Settings › My data › “Delete all my data” erases everything: the database, attachments, safety copies, a damaged file kept aside, temporary files and scheduled reminders.\n• Temporary files made for sharing are erased the next time the app starts.\n• Uninstalling MySky also erases its data from the phone (except a possible iCloud backup of your device).\n• Account › “Delete my account” deletes your account and all your data from the server, files included, then from the phone. Otherwise, an account’s data is kept as long as the account exists."
     },
     "security": {
       "title": "Security",
@@ -1176,7 +1197,7 @@
     },
     "rights": {
       "title": "Your rights",
-      "body": "Cameroon’s Law No. 2024/017 of 23 December 2024 on the protection of personal data gives you in particular the rights to information, access, rectification, erasure, portability and objection.\n\nIn MySky you exercise these rights yourself, directly in the app: you view and edit your data, delete it (account included), and export it (backup, note as PDF, .ics calendar). For your account data you can also write to us: we answer within one month.\n\nFor any question: {{email}}. You can also contact the Personal Data Protection Authority provided for by that law. If you live in another country, you also keep the rights given by your country’s law (for example the GDPR in the European Union)."
+      "body": "Cameroon’s Law No. 2024/017 of 23 December 2024 on the protection of personal data gives you in particular the rights to information, access, rectification, erasure, portability and objection.\n\nIn MySky you exercise these rights yourself, directly in the app: you view and edit your data, delete it (account included), and export it (file of your data, note as PDF, .ics calendar). The file of your data (Settings › My data › “Export my data”) contains what you saved, including deleted items still kept, without your settings or attached files. For your account data you can also write to us: we answer within one month.\n\nFor any question: {{email}}. You can also contact the Personal Data Protection Authority provided for by that law. If you live in another country, you also keep the rights given by your country’s law (for example the GDPR in the European Union)."
     },
     "account": {
       "title": "Account and sync",

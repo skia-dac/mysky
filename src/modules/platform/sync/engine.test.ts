@@ -511,6 +511,11 @@ describe('app fermée au milieu d’une synchronisation', () => {
     const server = new FakeServer();
     const a = await createTestDb();
     const b = await createTestDb();
+    // Les clés étrangères ne sont pas vérifiées dans une transaction (comme sur le téléphone) :
+    // ce déclencheur refuse la note tant que sa matière manque.
+    await a.execAsync(`CREATE TRIGGER parent_requis BEFORE UPDATE ON notes
+      WHEN NEW.subject_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM subjects WHERE id = NEW.subject_id)
+      BEGIN SELECT RAISE(ABORT, 'parent absent'); END`);
     const note = await createNote(a, { title: 'Note', content: '' });
     await syncOnce(a, server.remote());
     await syncOnce(b, server.remote());

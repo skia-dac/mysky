@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
-import { newId, notifyChange, nowIso, type Db, type SqlValue } from '@/shared/db';
+import {
+  logForeignKeyOrphans,
+  newId,
+  notifyChange,
+  nowIso,
+  type Db,
+  type SqlValue,
+} from '@/shared/db';
 import { AppError } from '@/shared/errors';
 
 /**
@@ -68,25 +75,49 @@ export const backupSnapshotSchema = z.object({
 
 export type BackupSnapshot = z.infer<typeof backupSnapshotSchema>;
 
+type SnapshotRow = Record<string, SqlValue>;
+
 async function schemaVersionOf(db: Db): Promise<number> {
   const r = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []);
   return r?.user_version ?? 0;
 }
 
+/**
+ * Lit ces tables dans UNE transaction : une saisie ou une synchronisation faite pendant la lecture
+ * est entièrement dedans ou entièrement dehors. En mode WAL, lire ne bloque pas les écritures.
+ */
+export async function readTables(
+  db: Db,
+  names: readonly string[],
+): Promise<{ schemaVersion: number; tables: Record<string, SnapshotRow[]> }> {
+  let schemaVersion = 0;
+  let tables: Record<string, SnapshotRow[]> = {};
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    tables = {};
+    schemaVersion = await schemaVersionOf(txn);
+    for (const table of names) {
+      // Nom de table issu des listes de ce dossier (jamais d'une saisie), donc sûr à insérer.
+      tables[table] = await txn.getAllAsync<SnapshotRow>(`SELECT * FROM ${table}`, []);
+    }
+  });
+  return { schemaVersion, tables };
+}
+
 /** Lit toute la base (toutes les tables, y compris les réglages et la file de synchronisation). */
 export async function createSnapshot(db: Db): Promise<BackupSnapshot> {
-  const tables: Record<string, Record<string, SqlValue>[]> = {};
-  for (const table of BACKUP_TABLES) {
-    // Nom de table issu de la liste ci-dessus (jamais d'une saisie), donc sûr à insérer.
-    tables[table] = await db.getAllAsync<Record<string, SqlValue>>(`SELECT * FROM ${table}`, []);
-  }
+  const { schemaVersion, tables } = await readTables(db, BACKUP_TABLES);
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
-    schemaVersion: await schemaVersionOf(db),
+    schemaVersion,
     createdAt: nowIso(),
     tables,
   };
+}
+
+/** Les deux sauvegardes ont-elles le même nombre de lignes dans chaque table ? */
+export function sameCounts(a: BackupSnapshot, b: BackupSnapshot): boolean {
+  return BACKUP_TABLES.every((t) => a.tables[t]?.length === b.tables[t]?.length);
 }
 
 /** Compte les éléments d'une sauvegarde (pour l'afficher). */
@@ -113,8 +144,6 @@ export async function parseSnapshot(db: Db, text: string): Promise<BackupSnapsho
     throw new AppError('validation', 'backupTooRecent');
   return parsed.data;
 }
-
-type SnapshotRow = Record<string, SqlValue>;
 
 /**
  * Sauvegarde faite avant la migration 16 : elle peut contenir plusieurs exceptions de cours
@@ -191,6 +220,7 @@ export async function restoreSnapshot(db: Db, snapshot: BackupSnapshot): Promise
       );
     }
   });
+  await logForeignKeyOrphans(db, 'restore');
   notifyChange(BACKUP_TABLES);
 }
 

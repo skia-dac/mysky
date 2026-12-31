@@ -27,6 +27,7 @@ import {
   setNotificationPreferences,
   setTextScalePreference,
   setWeekStart,
+  useAuth,
   weekStartOptions,
   type AccentPreference,
   type AppearancePreference,
@@ -43,6 +44,7 @@ import {
   readBackup,
   restoreBackup,
   setErrorReportsEnabled,
+  shareDataExport,
   snapshotSummary,
   writeBackup,
   type BackupFile,
@@ -92,6 +94,7 @@ export default function SettingsScreen() {
   const { t } = useTranslation();
   const labels = useLabels();
   const db = useDb();
+  const { userId } = useAuth();
   const feedback = useLiveQuery(feedbackCounts, [FEEDBACK_TABLE], []);
   const { spacing } = useTheme();
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
@@ -186,16 +189,30 @@ export default function SettingsScreen() {
       const { items } = snapshotSummary(snapshot);
       const ok = await confirmDestructive(
         t('backup.restoreTitle'),
-        t('backup.restoreMessage', {
-          count: items,
-          date: formatDateTime(new Date(snapshot.createdAt), labels.lang),
-        }),
+        [
+          t('backup.restoreMessage', {
+            count: items,
+            date: formatDateTime(new Date(snapshot.createdAt), labels.lang),
+          }),
+          // La synchronisation relit tout le compte : ce qui a changé depuis revient.
+          ...(userId ? [t('backup.restoreAccount')] : []),
+        ].join('\n\n'),
         t('backup.restoreConfirm'),
       );
       if (!ok) return;
       await restoreBackup(db, snapshot);
       showInfo(t('backup.restoredTitle'), t('backup.restoredMessage'));
     }, backupMessageKey);
+
+  const exportData = () =>
+    run(async () => {
+      const ok = await confirmDestructive(
+        t('data.exportTitle'),
+        t('data.exportMessage'),
+        t('data.exportConfirm'),
+      );
+      if (ok && !(await shareDataExport(db))) showError('backup.shareUnavailable');
+    });
 
   const wipe = () =>
     run(async () => {
@@ -482,6 +499,22 @@ export default function SettingsScreen() {
           {backups.length > 0 ? (
             <TextButton label={t('backup.restore')} onPress={() => setSheet('restore')} />
           ) : null}
+        </View>
+      </Card>
+      <Card>
+        <View style={{ gap: spacing.md }}>
+          <View style={{ gap: spacing.xxs }}>
+            <AppText variant="bodyStrong">{t('data.exportSection')}</AppText>
+            <AppText variant="caption" color="muted">
+              {t('data.exportHint')}
+            </AppText>
+          </View>
+          <Button
+            variant="secondary"
+            label={t('data.export')}
+            onPress={() => void exportData()}
+            disabled={busy}
+          />
         </View>
       </Card>
       <Card>

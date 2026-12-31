@@ -1,8 +1,10 @@
 import {
   cancelAllReminders,
+  clearCache,
   clearDatabase,
   deleteAllAttachments,
   deleteAllBackups,
+  deleteDamagedDatabases,
   setErrorReportsEnabled,
 } from '@/modules/platform';
 import type { Db } from '@/shared/db';
@@ -10,7 +12,7 @@ import { logger } from '@/shared/logger';
 
 /**
  * « Supprimer toutes mes données » : rappels annulés, base vidée (réglages compris),
- * pièces jointes et sauvegardes locales effacées. L'app repart comme au premier lancement.
+ * pièces jointes, sauvegardes locales et cache (fichiers partagés ou choisis) effacés. L'app repart comme au premier lancement.
  * À n'appeler qu'après confirmation explicite de l'utilisateur.
  */
 export async function wipeAllData(db: Db): Promise<void> {
@@ -18,6 +20,8 @@ export async function wipeAllData(db: Db): Promise<void> {
   await clearDatabase(db);
   deleteAllAttachments();
   deleteAllBackups();
+  deleteDamagedDatabases();
+  clearCache();
   try {
     setErrorReportsEnabled(false);
   } catch (e) {
