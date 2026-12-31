@@ -24,6 +24,7 @@ const state = (patch: Partial<State>): State => ({
   pending: 0,
   pendingFiles: 0,
   blocked: null,
+  healthOnlyHere: 0,
   syncing: false,
   showReminder: false,
   saveNow: jest.fn(),
@@ -113,6 +114,12 @@ describe('Réglages › Mes données : carte de sauvegarde', () => {
     expect(screen.getByText(/compléter l’accord/)).toBeTruthy();
     await fireEvent.press(screen.getByText('Ouvrir Compte et synchronisation'));
     expect(router.push).toHaveBeenCalledWith('/account');
+  });
+
+  it('humeur et poids sans accord : la carte dit qu’ils ne sont pas sauvegardés', async () => {
+    hook.mockReturnValue(state({ mode: 'account', healthOnlyHere: 3 }));
+    await render(<AccountBackupCard />);
+    expect(screen.getByText(i18n.t('accountBackup.healthNotSaved'))).toBeTruthy();
   });
 
   it('hors ligne : dit que la sauvegarde se fera à la connexion', async () => {

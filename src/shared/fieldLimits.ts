@@ -7,6 +7,8 @@
 export const EMAIL_MAX = 254;
 /** Plafond de bcrypt : au-delà, le mot de passe est coupé en silence. */
 export const PASSWORD_MAX = 72;
+/** Nouveaux mots de passe seulement : un ancien, plus court, ouvre toujours le compte. */
+export const PASSWORD_MIN = 10;
 export const SEARCH_MAX = 40;
 /**
  * Plafond d'un montant : 9 999 999 dans la plus petite unité.
@@ -194,9 +196,7 @@ export function checkInput(value: string, limit: InputLimit): string | null {
     case 'code':
     case 'password': {
       if (limit.kind !== 'password' || !limit.rules || text === '') return null;
-      if (value.length < 8) return 'auth.error.passwordShort';
-      if (!/[A-Za-zÀ-ÿ]/.test(value) || !/\d/.test(value)) return 'auth.error.passwordWeak';
-      return null;
+      return value.length < PASSWORD_MIN ? 'auth.error.passwordShort' : null;
     }
     case 'email':
       return EMAIL.test(text) ? null : 'auth.error.emailInvalid';

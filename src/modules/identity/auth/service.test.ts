@@ -4,8 +4,12 @@ import {
   AccountError,
   completeFromUrl,
   deleteRemoteAccount,
+  setHealthSync,
+  signIn,
   signInWithProvider,
+  signOutOthers,
   signUp,
+  updatePassword,
 } from './service';
 
 /** Client Supabase simulé : chaque test règle les réponses dont il a besoin. */
@@ -14,6 +18,9 @@ const mockAuth = {
   exchangeCodeForSession: jest.fn(),
   getSession: jest.fn(),
   signInWithOAuth: jest.fn(),
+  signInWithPassword: jest.fn(),
+  updateUser: jest.fn(),
+  signOut: jest.fn(),
 };
 const mockFunctions = { invoke: jest.fn() };
 jest.mock('./client', () => ({
@@ -45,8 +52,8 @@ async function keyOf(p: Promise<unknown>): Promise<string> {
 
 const signUpInput = {
   email: 'yvan@example.com',
-  password: 'motdepasse1',
-  confirm: 'motdepasse1',
+  password: 'riz mangue pluie',
+  confirm: 'riz mangue pluie',
 };
 
 const adult = { ageGroup: 'adult' as const, guardianName: '', guardianAgrees: false };
@@ -116,11 +123,91 @@ describe('âge et accord', () => {
   });
 });
 
+describe('accord séparé pour l’humeur et le poids', () => {
+  const ok = { data: { user: { id: 'u', identities: [{ id: 'i' }] }, session: null }, error: null };
+
+  it('éteint sauf choix explicite, même quand l’accord général est donné', async () => {
+    mockAuth.signUp.mockResolvedValue(ok);
+    await signUp(signUpInput, adult);
+    await signUp(signUpInput, { ...adult, healthSync: true });
+    expect(mockAuth.signUp.mock.calls[0][0].options.data.health_sync).toBe(false);
+    expect(mockAuth.signUp.mock.calls[1][0].options.data.health_sync).toBe(true);
+  });
+
+  it('changé après coup : seul ce choix est envoyé', async () => {
+    mockAuth.updateUser.mockResolvedValue({ error: null });
+    await setHealthSync(false);
+    expect(mockAuth.updateUser).toHaveBeenCalledWith({
+      data: { health_sync: false, health_sync_at: expect.any(String) },
+    });
+  });
+});
+
+describe('mot de passe', () => {
+  const next = {
+    email: 'yvan@example.com',
+    password: 'riz mangue pluie',
+    confirm: 'riz mangue pluie',
+  };
+  beforeEach(() => {
+    mockAuth.signInWithPassword.mockResolvedValue({ error: null });
+    mockAuth.updateUser.mockResolvedValue({ error: null });
+    mockAuth.signOut.mockResolvedValue({ error: null });
+  });
+
+  it('un ancien mot de passe de 8 caractères ouvre toujours le compte', async () => {
+    await signIn({ email: 'yvan@example.com', password: 'abcdefg1' });
+    expect(mockAuth.signInWithPassword).toHaveBeenCalledWith({
+      email: 'yvan@example.com',
+      password: 'abcdefg1',
+    });
+  });
+
+  it('après un lien : aucun ancien mot de passe demandé, autres appareils déconnectés', async () => {
+    expect(await updatePassword(next)).toEqual({ othersSignedOut: true });
+    expect(mockAuth.signInWithPassword).not.toHaveBeenCalled();
+    expect(mockAuth.updateUser).toHaveBeenCalledWith({ password: next.password });
+    expect(mockAuth.signOut).toHaveBeenCalledWith({ scope: 'others' });
+  });
+
+  it('depuis le Compte : l’ancien est vérifié, un faux ne change rien', async () => {
+    mockAuth.signInWithPassword.mockResolvedValue({ error: { code: 'invalid_credentials' } });
+    await expect(updatePassword({ ...next, current: 'faux' })).rejects.toMatchObject({
+      fields: { current: 'auth.error.currentPasswordWrong' },
+    });
+    expect(mockAuth.updateUser).not.toHaveBeenCalled();
+    expect(mockAuth.signOut).not.toHaveBeenCalled();
+
+    mockAuth.signInWithPassword.mockResolvedValue({ error: null });
+    await updatePassword({ ...next, current: 'le bon' });
+    expect(mockAuth.updateUser).toHaveBeenCalledWith({
+      password: next.password,
+      current_password: 'le bon',
+    });
+  });
+
+  it('autres appareils pas déconnectés : le mot de passe est changé quand même, et on le sait', async () => {
+    mockAuth.signOut.mockResolvedValue({ error: { name: 'AuthRetryableFetchError' } });
+    expect(await updatePassword(next)).toEqual({ othersSignedOut: false });
+    expect(await keyOf(signOutOthers())).toBe('errors.network');
+  });
+});
+
 describe('retour par lien (completeFromUrl)', () => {
+  it('même lien reçu deux fois : le second compte aussi comme accepté', async () => {
+    mockAuth.exchangeCodeForSession.mockResolvedValueOnce({ error: null });
+    expect(await completeFromUrl('mysky://auth/reset?code=une-fois')).toBe(true);
+    mockAuth.exchangeCodeForSession.mockResolvedValue({ error: { code: 'flow_state_not_found' } });
+    mockAuth.getSession.mockResolvedValue({ data: { session: { access_token: 't' } } });
+    expect(await completeFromUrl('mysky://auth/reset?code=une-fois')).toBe(true);
+    // Un code inventé ne prouve rien, même avec une session ouverte.
+    expect(await completeFromUrl('mysky://auth/reset?code=invente')).toBe(false);
+  });
+
   it('code déjà utilisé mais session déjà ouverte : pas d’erreur', async () => {
     mockAuth.exchangeCodeForSession.mockResolvedValue({ error: { code: 'flow_state_not_found' } });
     mockAuth.getSession.mockResolvedValue({ data: { session: { access_token: 't' } } });
-    await expect(completeFromUrl('mysky://auth/callback?code=abc')).resolves.toBeUndefined();
+    await expect(completeFromUrl('mysky://auth/callback?code=abc')).resolves.toBe(false);
     expect(mockAuth.exchangeCodeForSession).toHaveBeenCalledWith('abc');
   });
 

@@ -1,8 +1,17 @@
 import { getSyncCursor, setLastSyncAt, setSyncCursor } from '@/modules/identity';
-import { newId, notifyChange, nowIso, SYNCED_TABLES, type Db, type SqlValue } from '@/shared/db';
+import {
+  logForeignKeyOrphans,
+  newId,
+  notifyChange,
+  nowIso,
+  SYNCED_TABLES,
+  type Db,
+  type SqlValue,
+} from '@/shared/db';
 import { logger } from '@/shared/logger';
 
 import { deleteLocalFile } from '../files/attachments';
+import { healthRemote, heldTables } from './healthSync';
 import { finishRefill, prepareRefill } from './refill';
 
 /** Colonnes qui désignent un fichier sur le téléphone : effacé quand la ligne arrive supprimée. */
@@ -465,13 +474,21 @@ const TECHNICAL = new Set(['id', 'version', 'sync_status', 'created_at', 'update
 const differs = (local: Row, server: Record<string, unknown>) =>
   Object.keys(local).some((k) => !TECHNICAL.has(k) && k in server && !same(local[k], server[k]));
 
+/** Écart d'horloge négligé (durée de l'échange, petites différences). */
+const CLOCK_TOLERANCE_MS = 5 * 60_000;
+
 /**
- * Heure de la modification locale, jamais après celle du serveur : un téléphone dont l'horloge
- * avance ne doit pas gagner tous les conflits.
+ * Heure de la modification locale, à l'heure du serveur : un téléphone dont l'horloge avance (ou
+ * retarde) ne doit pas gagner (ou perdre) tous les conflits. Jamais après l'heure du serveur.
  */
 function editedAt(local: Row, serverNow: string | undefined): string {
   const at = String(local.updated_at ?? '');
-  return serverNow && serverNow < at ? serverNow : at;
+  const now = Date.parse(serverNow ?? '');
+  const edited = Date.parse(at);
+  if (!serverNow || Number.isNaN(now) || Number.isNaN(edited)) return at;
+  const gap = now - Date.now();
+  const fixed = Math.abs(gap) > CLOCK_TOLERANCE_MS ? new Date(edited + gap).toISOString() : at;
+  return serverNow < fixed ? serverNow : fixed;
 }
 
 const serverAsRow = (server: Record<string, unknown>) =>
@@ -701,9 +718,11 @@ async function pull(
 /** Une synchronisation complète : réparation des lignes bloquées, envoi, puis réception. */
 export async function syncOnce(
   db: Db,
-  remote: RemoteApi,
+  server: RemoteApi,
   options: SyncOptions = {},
 ): Promise<SyncReport> {
+  // Humeur et poids : seulement avec l'accord séparé (voir healthSync.ts).
+  const remote = await healthRemote(db, server);
   const report: SyncReport = {
     pushed: 0,
     pulled: 0,
@@ -719,6 +738,7 @@ export async function syncOnce(
     // Une modification rejetée n'empêche pas la réception : le pull suit toujours le push.
     await push(db, remote, report, changed);
     await pull(db, remote, report, changed, options.pageSize ?? PULL_PAGE);
+    if (report.pulled > 0) await logForeignKeyOrphans(db, 'pull');
     await setLastSyncAt(db, nowIso());
   } finally {
     if (changed.size > 0) notifyChange([...changed, 'sync_conflicts']);
@@ -726,11 +746,13 @@ export async function syncOnce(
   return report;
 }
 
-/** Nombre de modifications locales pas encore envoyées. */
+/** Nombre de modifications locales pas encore envoyées (sans celles retenues faute d'accord). */
 export async function pendingCount(db: Db): Promise<number> {
+  const held = await heldTables(db);
   const r = await db.getFirstAsync<{ n: number }>(
-    "SELECT COUNT(DISTINCT entity || '/' || entity_id) AS n FROM sync_outbox",
-    [],
+    `SELECT COUNT(DISTINCT entity || '/' || entity_id) AS n FROM sync_outbox
+      WHERE entity NOT IN (${held.map(() => '?').join(', ')})`,
+    [...held],
   );
   return r?.n ?? 0;
 }

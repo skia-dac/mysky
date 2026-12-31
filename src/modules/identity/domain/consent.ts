@@ -16,6 +16,8 @@ export const consentSchema = z
     ageGroup: z.enum(ageGroups, { error: 'consent.ageRequired' }),
     guardianName: z.string().trim().max(fieldLimits.person.max, { error: 'validation.tooLong' }),
     guardianAgrees: z.boolean(),
+    /** Choix séparé et facultatif : copier aussi l'humeur et le poids sur le compte. */
+    healthSync: z.boolean().default(false),
   })
   .superRefine((v, ctx) => {
     if (v.ageGroup !== 'minor') return;
@@ -33,11 +35,13 @@ export type ConsentInput = {
   ageGroup: AgeGroup | null;
   guardianName: string;
   guardianAgrees: boolean;
+  healthSync?: boolean;
 };
 export const emptyConsent: ConsentInput = {
   ageGroup: null,
   guardianName: '',
   guardianAgrees: false,
+  healthSync: false,
 };
 
 /** Version du texte accepté : à augmenter si la politique change au point de redemander l'accord. */
@@ -50,7 +54,21 @@ export function consentMetadata(input: z.output<typeof consentSchema>, now: Date
     consent_at: now.toISOString(),
     age_group: input.ageGroup,
     guardian_name: input.ageGroup === 'minor' ? input.guardianName : null,
+    ...healthSyncMetadata(input.healthSync, now),
   };
+}
+
+/** Accord séparé pour l'humeur et le poids, changeable à tout moment (Compte). */
+export const healthSyncMetadata = (on: boolean, now: Date) => ({
+  health_sync: on,
+  health_sync_at: now.toISOString(),
+});
+
+/** `undefined` : jamais demandé à ce compte (vaut non). */
+export function healthSyncChoice(
+  metadata: Record<string, unknown> | null | undefined,
+): boolean | undefined {
+  return typeof metadata?.health_sync === 'boolean' ? metadata.health_sync : undefined;
 }
 
 /** Le compte a-t-il un accord valable ? Sans lui, aucune donnée n'est envoyée au serveur. */

@@ -1,9 +1,16 @@
 import { z } from 'zod';
 
-import { fieldLimits, PASSWORD_MAX } from '@/shared/fieldLimits';
+import { fieldLimits, PASSWORD_MAX, PASSWORD_MIN } from '@/shared/fieldLimits';
 import { optionalText } from '@/shared/validation';
 
-/** Règles du compte (spécification §5.1) : e-mail valide, mot de passe d'au moins 8 caractères avec lettre et chiffre. */
+import { isEasyPassword } from './commonPasswords';
+
+export { PASSWORD_MIN };
+
+/**
+ * Règles du compte : e-mail valide ; nouveau mot de passe d'au moins 10 caractères, sans type de
+ * caractère imposé, et pas trop facile à deviner.
+ */
 export const emailSchema = z
   .string({ error: 'validation.required' })
   .trim()
@@ -12,13 +19,19 @@ export const emailSchema = z
   .max(254, { error: 'validation.tooLong' })
   .pipe(z.email({ error: 'auth.error.emailInvalid' }));
 
-export const PASSWORD_MIN = 8;
-
 export const passwordSchema = z
   .string({ error: 'validation.required' })
   .min(PASSWORD_MIN, { error: 'auth.error.passwordShort' })
-  .max(PASSWORD_MAX, { error: 'validation.tooLong' })
-  .refine((p) => /[A-Za-zÀ-ÿ]/.test(p) && /\d/.test(p), { error: 'auth.error.passwordWeak' });
+  .max(PASSWORD_MAX, { error: 'validation.tooLong' });
+
+type NewPassword = { email: string; password: string; confirm: string };
+
+function checkNewPassword(v: NewPassword, ctx: z.core.$RefinementCtx<NewPassword>) {
+  if (isEasyPassword(v.password, v.email))
+    ctx.addIssue({ code: 'custom', path: ['password'], message: 'auth.error.passwordWeak' });
+  if (v.password !== v.confirm)
+    ctx.addIssue({ code: 'custom', path: ['confirm'], message: 'auth.error.passwordMismatch' });
+}
 
 export const signInSchema = z.object({
   email: emailSchema,
@@ -36,24 +49,38 @@ export const signUpSchema = z
     password: passwordSchema,
     confirm: z.string().max(PASSWORD_MAX, { error: 'validation.tooLong' }),
   })
-  .superRefine((v, ctx) => {
-    if (v.password !== v.confirm)
-      ctx.addIssue({ code: 'custom', path: ['confirm'], message: 'auth.error.passwordMismatch' });
-  });
+  .superRefine(checkNewPassword);
 
 export const newPasswordSchema = z
   .object({
+    /** Adresse du compte : sert seulement à refuser un mot de passe tiré d'elle. */
+    email: z.string().default(''),
+    /** Absent après un lien « mot de passe oublié », ou sans mot de passe actuel (Google, Apple). */
+    current: z
+      .string()
+      .min(1, { error: 'validation.required' })
+      .max(PASSWORD_MAX, { error: 'validation.tooLong' })
+      .optional(),
     password: passwordSchema,
     confirm: z.string().max(PASSWORD_MAX, { error: 'validation.tooLong' }),
   })
-  .superRefine((v, ctx) => {
-    if (v.password !== v.confirm)
-      ctx.addIssue({ code: 'custom', path: ['confirm'], message: 'auth.error.passwordMismatch' });
-  });
+  .superRefine(checkNewPassword);
 
 export type SignInInput = z.input<typeof signInSchema>;
 export type SignUpInput = z.input<typeof signUpSchema>;
 export type NewPasswordInput = z.input<typeof newPasswordSchema>;
+
+/** Le compte a-t-il un mot de passe (identité « e-mail ») ? Google ou Apple seul : non. */
+export function hasPassword(
+  user:
+    | { identities?: { provider: string }[]; app_metadata?: { providers?: unknown } }
+    | null
+    | undefined,
+): boolean {
+  if (user?.identities) return user.identities.some((i) => i.provider === 'email');
+  const providers = user?.app_metadata?.providers;
+  return Array.isArray(providers) && providers.includes('email');
+}
 
 export type OAuthProvider = 'google' | 'apple';
 

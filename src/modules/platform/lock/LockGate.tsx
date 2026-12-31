@@ -2,7 +2,8 @@ import Feather from '@expo/vector-icons/Feather';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Modal, View } from 'react-native';
+import { AppState, Modal, Platform, StyleSheet, View } from 'react-native';
+import { FullWindowOverlay } from 'react-native-screens';
 
 import { isAppLockEnabled } from '@/modules/identity';
 import { settingTable, subscribeToChanges, useDb } from '@/shared/db';
@@ -40,8 +41,30 @@ async function authenticate(prompt: string, cancel: string): Promise<boolean> {
 }
 
 /**
+ * Cache uni, sans texte. Sur iPhone, au-dessus de tout, fenêtres ouvertes comprises. Sur Android,
+ * au mieux : le système peut prendre sa vignette avant, et un menu ouvert reste devant (la vraie
+ * protection demande un module natif, voir docs/SECURITY.md §4f).
+ */
+function PrivacyCover() {
+  const { colors } = useTheme();
+  const cover = (
+    <View
+      testID="privacy-cover"
+      style={[
+        StyleSheet.absoluteFill,
+        { backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' },
+      ]}
+    >
+      <Feather name="lock" size={48} color={colors.primary} />
+    </View>
+  );
+  return Platform.OS === 'ios' ? <FullWindowOverlay>{cover}</FullWindowOverlay> : cover;
+}
+
+/**
  * Verrouillage de l'app (réglage « Verrouiller MySky ») : écran opaque au lancement et après
- * 30 s en arrière-plan, jusqu'à Face ID / Touch ID / code du téléphone.
+ * 30 s en arrière-plan, jusqu'à Face ID / Touch ID / code du téléphone. Dès que l'app n'est plus au
+ * premier plan, un cache uni la recouvre : c'est lui qu'on voit dans le sélecteur d'apps.
  */
 export function LockGate() {
   const { t } = useTranslation();
@@ -49,6 +72,7 @@ export function LockGate() {
   const { colors, spacing } = useTheme();
   const [enabled, setEnabled] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [covered, setCovered] = useState(false);
   const hiddenAt = useRef<number | null>(null);
   const busy = useRef(false);
 
@@ -84,6 +108,7 @@ export function LockGate() {
   useEffect(() => {
     if (!enabled) return;
     const sub = AppState.addEventListener('change', (s) => {
+      setCovered(s !== 'active');
       if (s === 'background' || s === 'inactive') {
         hiddenAt.current ??= Date.now();
       } else if (s === 'active') {
@@ -95,15 +120,19 @@ export function LockGate() {
         }
       }
     });
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      setCovered(false);
+    };
   }, [enabled, unlock]);
 
   // Écran verrouillé par-dessus l'app : une erreur passe par une alerte, pas par un message caché.
   useCoversToast(enabled && locked);
 
+  if (enabled && !locked && covered) return <PrivacyCover />;
   if (!enabled || !locked) return null;
   return (
-    <Modal visible animationType="fade" onRequestClose={() => undefined}>
+    <Modal visible animationType="none" onRequestClose={() => undefined}>
       <View
         style={{
           flex: 1,

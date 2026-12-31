@@ -7,6 +7,8 @@ import { useDb } from '@/shared/db';
 import { confirmDestructive, confirmDestructiveOrRetry } from '@/shared/ui';
 import { pushBeforeErase, signOutFromPhone, unsyncedCount, wipeAllData } from '@/workflows';
 
+import { healthWarning } from './healthWarning';
+
 /**
  * Effacer ce téléphone, mêmes étapes et mêmes textes partout (Réglages › « Supprimer toutes mes
  * données », Compte › « Se déconnecter › Effacer ce téléphone ») :
@@ -26,14 +28,16 @@ export function useErasePhone() {
   const { userId } = useAuth();
 
   return useCallback(async (): Promise<boolean> => {
+    // Données d'un compte dont la session a expiré : on ne peut pas envoyer, mais on prévient.
+    const owner = userId ? null : await getAccountOwner(db);
+    // Le reste est sur le compte ; l'humeur et le poids sans accord, non.
+    const health = userId || owner ? await healthWarning(db, t) : '';
     const ok = await confirmDestructive(
       t(userId ? 'account.eraseTitle' : 'data.wipeTitle'),
-      t(userId ? 'account.eraseMessage' : 'data.wipeMessage'),
+      t(userId ? 'account.eraseMessage' : 'data.wipeMessage') + health,
       t(userId ? 'account.eraseConfirm' : 'data.wipeConfirm'),
     );
     if (!ok) return false;
-    // Données d'un compte dont la session a expiré : on ne peut pas envoyer, mais on prévient.
-    const owner = userId ? null : await getAccountOwner(db);
     if (userId) {
       let discardUnsynced = false;
       for (;;) {

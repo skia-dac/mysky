@@ -231,8 +231,8 @@ Pendant que le serveur tourne, la touche **s** bascule entre build de développe
 
 1. Ouvre l'app, puis **Profil › Compte et synchronisation**. L'écran ne doit **plus** dire
    « Comptes pas encore disponibles ».
-2. **Créer mon compte** avec une vraie adresse e-mail et un mot de passe (8 caractères, une lettre
-   et un chiffre).
+2. **Créer mon compte** avec une vraie adresse e-mail et un mot de passe (10 caractères au moins,
+   par exemple 3 ou 4 mots).
 3. Ouvre l'e-mail de confirmation **sur le téléphone** et touche le lien : l'app se rouvre et tu es
    connecté. (Dans Supabase, **Authentication › Users** montre le nouvel utilisateur.)
 4. **Réglages › Mes données** affiche « Tes données sont sauvegardées sur ton compte ». Touche

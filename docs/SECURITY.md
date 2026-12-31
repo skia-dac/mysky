@@ -38,8 +38,11 @@ La CI GitHub (`.github/workflows/ci.yml`) relance tout à chaque push et pull re
 - **Suppression du compte** : fonction serveur `delete-account` : fichiers puis compte, les lignes partent en cascade. Elle vérifie le jeton de l'utilisateur et utilise la clé secrète côté serveur uniquement (`SUPABASE_SECRET_KEYS`, clé `default`, sinon l'ancienne `service_role`).
 - **Adresses de retour** : en production, seulement `mysky://auth/callback` et `mysky://auth/reset`. Les adresses `exp://**` (Expo Go) n'existent que sur le projet d'essai.
 - **Téléphone** : la session de connexion est stockée avec `expo-secure-store` (trousseau iOS / keystore Android, accessible après le premier déverrouillage, jamais copiée sur un autre appareil), découpée en morceaux, jamais en clair. Les morceaux d'une nouvelle session sont écrits avant le compteur (`.n`), écrit en dernier : une écriture interrompue garde l'ancienne session.
-- **Mots de passe** : 8 caractères minimum avec une lettre et un chiffre ; gérés par Supabase Auth, jamais stockés par l'app.
-- La sauvegarde automatique Android est désactivée (`allowBackup: false`) pour que la base locale ne soit pas copiée hors du téléphone.
+- **Mots de passe** : 10 caractères minimum pour un nouveau (un ancien, plus court, ouvre toujours le compte), aucun type de caractère imposé, refus d'une petite liste de mots de passe courants, du nom de l'app et de celui de l'adresse e-mail (`commonPasswords.ts`). Gérés par Supabase Auth, jamais stockés par l'app. Le tableau de bord Supabase doit avoir les mêmes réglages : minimum 10, aucun caractère obligatoire.
+- **Changer le mot de passe** depuis le Compte : l'ancien est demandé (s'il y en a un), et vérifié par une connexion avant le changement. Jamais après un lien « mot de passe oublié » accepté, ni pour un compte Google ou Apple seul. Cette vérification est faite par l'app : pour que le serveur l'exige aussi, activer le réglage Supabase « Require current password », seulement après avoir testé que « mot de passe oublié » marche encore.
+- **Autres appareils** : déconnectés après un changement de mot de passe, ou par le bouton du Compte (`signOut({ scope: 'others' })`). Leur jeton d'accès reste valable jusqu'à son expiration (une heure par défaut) et les données déjà sur ces appareils n'y sont pas effacées : l'app le dit.
+- **Sauvegarde Android** : `allowBackup: false` désactive la sauvegarde automatique dans le cloud. **Cela n'empêche pas le transfert direct d'un téléphone à l'autre** sur certains téléphones Android 12 et plus : la base locale peut alors être copiée sur le nouveau téléphone de l'utilisateur. Pour l'exclure, il faudrait des règles `dataExtractionRules` (config plugin et nouveau build) ; pas fait.
+- **Base locale non chiffrée par l'app (décision du 1er janvier 2027, version 1.0)** : pas de SQLCipher. La base est dans l'espace privé de l'app, et la protection au repos est celle du système, avec le code du téléphone. Ce que cela ne couvre pas : un téléphone rooté ou jailbreaké, ou déjà déverrouillé dans d'autres mains. Pourquoi pas maintenant : migration risquée des bases existantes, clé à ne jamais perdre (sinon toutes les données sans compte sont perdues), nouveau build natif. À revoir si l'app garde des données plus sensibles ou si un audit le demande.
 - **Requêtes SQL** : toujours avec des paramètres (`db.runAsync('… WHERE id = ?', [id])`), jamais en collant du texte (risque d'injection SQL).
 - **Journaux** : passer par `src/shared/logger.ts`. Aucune donnée personnelle (contenu de note, email, mot de passe) dans les logs. En production, rien n'est affiché.
 - **Suppression du compte** : supprime les données du serveur et les fichiers, pas seulement la session (obligatoire sur l'App Store).
@@ -87,6 +90,7 @@ La CI GitHub (`.github/workflows/ci.yml`) relance tout à chaque push et pull re
 ## 4f. Verrouillage, export et partage
 
 - **Verrouillage de l'app** : utilise Face ID / Touch ID / le code du téléphone (`expo-local-authentication`), jamais un mot de passe propre à l'app (rien à stocker). L'écran de verrouillage est opaque ; il revient après 30 s en arrière-plan. Le réglage ne s'active que si le téléphone a une biométrie ou un code configuré.
+- **Sélecteur d'apps** : verrou activé, un cache uni recouvre l'app dès qu'elle quitte le premier plan (`PrivacyCover`). Sur iPhone il passe au-dessus des fenêtres ouvertes. Sur Android c'est « au mieux » : la vignette peut être prise avant, et une fenêtre ouverte (menu du bas) reste devant. Il n'empêche pas les captures d'écran. **Reste à faire** : le module natif `expo-screen-capture` (nouveau build), avec `preventScreenCaptureAsync` sur Android quand le verrou est actif (bloque aussi les captures d'écran : à dire dans le réglage) et `enableAppSwitcherProtectionAsync` sur iPhone, puis un essai sur de vrais téléphones.
 - **Export .ics et PDF** : fichiers écrits dans le **cache** de l'app puis passés à la feuille de partage du système ; l'utilisateur choisit où ils vont. Tout le texte est échappé (RFC 5545 pour l'ics, HTML pour le PDF) ; aucune ressource externe dans le PDF.
 - **Sessions de révision** : seuls la matière, l'heure de début/fin et la durée sont enregistrés. Le mode focus ne touche qu'aux notifications de l'app, jamais aux réglages du téléphone.
 
@@ -110,7 +114,7 @@ La CI GitHub (`.github/workflows/ci.yml`) relance tout à chaque push et pull re
 ## 4j. Plan de révision, humeur, gestes
 
 - Le plan de révision est **calculé sur le téléphone** (aucune IA, aucun envoi) et rien n'est enregistré avant que l'étudiant valide la proposition.
-- Le journal d'humeur est facultatif ; la note du jour (500 caractères max) n'apparaît ni dans les notifications ni dans les widgets. Il est inclus dans la sauvegarde, la synchronisation (compte) et effacé par « Supprimer toutes mes données ».
+- Le journal d'humeur est facultatif ; la note du jour (500 caractères max) n'apparaît ni dans les notifications ni dans les widgets. Il est inclus dans la sauvegarde locale, dans la synchronisation seulement avec l'accord séparé (§4n), et effacé par « Supprimer toutes mes données ».
 - Glisser pour terminer ou reporter n'efface rien ; supprimer une révision demande confirmation. Déplacer un cours dans la vue heures demande confirmation et ne touche que cette séance.
 - Les nouvelles tables (`work_subtasks`, `revision_blocks`, `mood_logs`) ont les `SYNC_COLUMNS`, passent par l'outbox et sont protégées par RLS côté serveur comme les autres.
 
@@ -144,6 +148,12 @@ La CI GitHub (`.github/workflows/ci.yml`) relance tout à chaque push et pull re
 - Aucun compte ne synchronise sans accord enregistré (`user_metadata` : version, date, tranche d'âge, nom du parent pour un mineur). Règle unique : `hasConsent()` ; appliquée par `AccountGate`, `useAfterSignIn` et l'inscription.
 - Google / Apple : le compte existe avant la question ; la page Compte la pose et rien n'est envoyé avant la réponse.
 - Limite connue : c'est une déclaration, pas une vérification d'identité.
+- **Humeur, énergie, poids : accord séparé** (`health_sync` dans `user_metadata`, éteint par défaut, date dans `health_sync_at`), demandé à part à l'inscription et modifiable dans Compte ; pour un mineur, le texte s'adresse au parent. Concerne la table `mood_logs` et les colonnes `weight_kg` et `note` de `habit_checkpoints`. Règle unique : `src/modules/platform/sync/healthSync.ts`, placé entre le moteur et le serveur.
+  - Éteint : rien ne part, une ligne reçue n'écrase jamais ces valeurs, elles ne comptent pas comme « à envoyer », et l'app prévient avant d'effacer le téléphone.
+  - Le choix est relu sur le serveur avant chaque synchronisation ; illisible, rien n'est synchronisé.
+  - Accord retiré : les valeurs sont remplacées par du vide sur le serveur (la ligne reste, avec son identifiant et ses dates techniques) ; les téléphones gardent les leurs. Les sauvegardes de l'hébergeur suivent leur propre durée.
+  - Un compte créé avant cette règle n'a pas de choix enregistré : rien de nouveau ne part, mais ce qu'il avait déjà envoyé reste sur le serveur jusqu'à un choix explicite (activer puis désactiver) ou la suppression du compte.
+  - La durée des séances de sport (`habit_logs.duration_minutes`) et les raisons d'habitudes manquées restent synchronisées avec l'accord général.
 
 ## 5. Erreurs
 

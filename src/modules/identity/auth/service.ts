@@ -3,7 +3,7 @@ import * as WebBrowser from 'expo-web-browser';
 
 import { AppError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
-import { parseInput } from '@/shared/validation';
+import { parseInput, ValidationError } from '@/shared/validation';
 
 import {
   authErrorKey,
@@ -16,7 +16,12 @@ import {
   type SignInInput,
   type SignUpInput,
 } from '../domain/auth';
-import { consentMetadata, consentSchema, type ConsentInput } from '../domain/consent';
+import {
+  consentMetadata,
+  consentSchema,
+  healthSyncMetadata,
+  type ConsentInput,
+} from '../domain/consent';
 import { forgetLocalSession, getSupabase } from './client';
 
 /** Erreur de compte : `message` est directement la clé de traduction à afficher. */
@@ -85,6 +90,14 @@ export async function saveConsent(consent: ConsentInput): Promise<void> {
   if (error) fail(error, 'consent');
 }
 
+/** Accord séparé pour copier l'humeur et le poids sur le compte : donné ou retiré. */
+export async function setHealthSync(on: boolean): Promise<void> {
+  const { error } = await requireClient().auth.updateUser({
+    data: healthSyncMetadata(on, new Date()),
+  });
+  if (error) fail(error, 'healthSync');
+}
+
 export async function sendPasswordReset(email: string): Promise<void> {
   const v = parseInput(emailSchema, email);
   const { error } = await requireClient().auth.resetPasswordForEmail(v, {
@@ -93,14 +106,45 @@ export async function sendPasswordReset(email: string): Promise<void> {
   if (error) fail(error, 'resetPassword');
 }
 
-export async function updatePassword(input: NewPasswordInput): Promise<void> {
+/**
+ * Change le mot de passe, puis déconnecte les autres appareils. `othersSignedOut` faux : le mot de
+ * passe est bien changé, mais il faut réessayer depuis « Déconnecter les autres appareils ».
+ */
+export async function updatePassword(
+  input: NewPasswordInput,
+): Promise<{ othersSignedOut: boolean }> {
   const v = parseInput(newPasswordSchema, input);
-  const { error } = await requireClient().auth.updateUser({ password: v.password });
+  const { auth } = requireClient();
+  if (v.current !== undefined) {
+    // Vérifié ici aussi : le serveur ignore `current_password` tant que son réglage est éteint.
+    const { error } = await auth.signInWithPassword({ email: v.email, password: v.current });
+    if (error?.code === 'invalid_credentials')
+      throw new ValidationError({ current: 'auth.error.currentPasswordWrong' });
+    if (error) fail(error, 'currentPassword');
+  }
+  const { error } = await auth.updateUser({
+    password: v.password,
+    ...(v.current === undefined ? {} : { current_password: v.current }),
+  });
   if (error) fail(error, 'updatePassword');
+  const others = await auth.signOut({ scope: 'others' });
+  if (others.error) logger.warn('Autres appareils encore connectés', { where: 'updatePassword' });
+  return { othersSignedOut: !others.error };
 }
 
-/** Termine une connexion à partir de l'adresse de retour (code PKCE ou erreur). */
-export async function completeFromUrl(url: string): Promise<void> {
+/** Ferme les sessions des autres appareils ; celui-ci reste connecté. */
+export async function signOutOthers(): Promise<void> {
+  const { error } = await requireClient().auth.signOut({ scope: 'others' });
+  if (error) fail(error, 'signOutOthers');
+}
+
+let lastCode: string | null = null;
+
+/**
+ * Termine une connexion à partir de l'adresse de retour (code PKCE ou erreur). Retourne `false` si
+ * le code n'a rien prouvé (refusé, mais une session était déjà ouverte).
+ */
+export async function completeFromUrl(url: string): Promise<boolean> {
   const parsed = Linking.parse(url);
   const params = parsed.queryParams ?? {};
   const code = typeof params.code === 'string' ? params.code : null;
@@ -112,7 +156,11 @@ export async function completeFromUrl(url: string): Promise<void> {
     // Le code a peut-être déjà été utilisé (retour reçu deux fois) : la session existe alors déjà.
     const { data } = await client.auth.getSession();
     if (!data.session) fail(error, 'exchangeCode');
+    // Retour reçu deux fois : ce code a bien servi, ici même.
+    return code === lastCode;
   }
+  lastCode = code;
+  return true;
 }
 
 /** Connexion Google ou Apple dans le navigateur sécurisé du téléphone. `false` si annulée. */

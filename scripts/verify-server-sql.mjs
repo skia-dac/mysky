@@ -835,6 +835,44 @@ await db.exec("update public.error_reports set created_at = now() - interval '91
 await sendErrors('ref-erreurs-3', [report(900)]);
 check('erreurs : effacées après 90 jours', (await errorCount()) === 1);
 
+// Accord « humeur et poids » retiré : l'app vide les valeurs (healthSync.ts), le serveur doit l'accepter.
+await setMeta(B, ADULT);
+const day = '2026-09-24T08:00:00.000Z';
+r = await push(B, [
+  {
+    mutation_id: 'mood-1',
+    entity: 'mood_logs',
+    entity_id: 'mood-1',
+    operation: 'create',
+    base_version: null,
+    payload: {
+      date: '2026-09-24',
+      mood: 2,
+      energy: 3,
+      note: 'x',
+      created_at: day,
+      updated_at: day,
+    },
+  },
+]);
+const moodVersion = r[0].version;
+r = await push(B, [
+  {
+    mutation_id: 'mood-2',
+    entity: 'mood_logs',
+    entity_id: 'mood-1',
+    operation: 'update',
+    base_version: moodVersion,
+    payload: { date: '', mood: 0, energy: 0, note: null, deleted_at: day },
+  },
+]);
+const mood = (await db.query("select * from public.mood_logs where id = 'mood-1'")).rows[0];
+check(
+  'accord santé retiré : la ligne est vidée sur le serveur',
+  r[0].status === 'applied' && mood.date === '' && Number(mood.mood) === 0 && mood.note === null,
+  { r, mood },
+);
+
 await db.close();
 if (failures > 0) {
   console.error(`${failures} échec(s)`);

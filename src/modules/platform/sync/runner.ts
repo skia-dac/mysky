@@ -5,6 +5,7 @@ import { logger } from '@/shared/logger';
 
 import { syncOnce, type SyncReport } from './engine';
 import { supabaseFileStore, syncFiles } from './files';
+import { finishHealthRemoval, followHealthChoice } from './healthSync';
 import { supabaseRemote, SYNC_BLOCKERS } from './remote';
 import { setSyncStatus } from './status';
 
@@ -67,6 +68,7 @@ function start(db: Db, userId: string, fromRetry: boolean): Promise<SyncReport |
     setSyncStatus({ state: 'syncing' });
     try {
       const remote = supabaseRemote(client);
+      await followHealthChoice(db, client);
       let report = await syncOnce(db, remote);
       // Le pull vient de ramener le profil du compte : s'il double un profil créé hors ligne,
       // on fusionne tout de suite et on renvoie le résultat sans attendre la prochaine synchro.
@@ -74,6 +76,7 @@ function start(db: Db, userId: string, fromRetry: boolean): Promise<SyncReport |
       // Réglages du compte (devise, espaces, semaines A / B…) accordés avec ceux du téléphone.
       const settings = await reconcileSettings(db);
       if (merged || settings) report = await syncOnce(db, remote);
+      await finishHealthRemoval(db, remote);
       await syncFiles(db, userId, supabaseFileStore(client));
       cancelSyncRetry();
       setSyncStatus({ state: 'idle', lastError: null });

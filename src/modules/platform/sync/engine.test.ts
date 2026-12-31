@@ -652,6 +652,29 @@ describe('téléphone dont l’horloge avance', () => {
     b.close();
   });
 
+  it('pas encore envoyée : son heure réelle compte, qu’elle soit avant ou après l’autre', async () => {
+    for (const [realHour, winner] of [
+      ['09', 'Version B'],
+      ['11', 'Horloge en avance'],
+    ] as const) {
+      jest.setSystemTime(new Date('2026-09-24T08:00:00.000Z'));
+      const server = new FakeServer();
+      const { ahead, b, id } = await twoPhones(server);
+      jest.setSystemTime(new Date(`2029-09-24T${realHour}:00:00.000Z`));
+      await updateSubject(ahead, id, { ...subject, name: 'Horloge en avance' });
+      jest.setSystemTime(new Date('2026-09-24T10:00:00.000Z'));
+      await updateSubject(b, id, { ...subject, name: 'Version B' });
+      await syncOnce(b, server.remote());
+      // 2029 vaut 2026 : trois ans tout juste d'avance.
+      server.now = '2026-09-24T12:00:00.000Z';
+      jest.setSystemTime(new Date('2029-09-24T12:00:00.000Z'));
+      await syncOnce(ahead, server.remote());
+      expect((await listSubjects(ahead)).map((s) => s.name)).toEqual([winner]);
+      ahead.close();
+      b.close();
+    }
+  });
+
   it.each([true, false])(
     'l’heure de la modification est ramenée à celle du serveur (fusion par champ : %s)',
     async (merge) => {

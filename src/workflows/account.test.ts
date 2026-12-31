@@ -8,10 +8,12 @@ import {
   saveProfile,
   setOnboardingDone,
 } from '@/modules/identity';
+import { healthRemovalPending, isHealthSyncOn } from '@/modules/platform';
 import type { Db } from '@/shared/db';
 import { createTestDb } from '@/test/memoryDb';
 
 import {
+  changeHealthSync,
   claimLocalData,
   deleteAccountEverywhere,
   fillProfileFromSignUp,
@@ -29,11 +31,12 @@ jest.mock('@/modules/platform', () => ({
   deleteAllBackups: () => undefined,
 }));
 
-const mockRemote = { deleteRemoteAccount: jest.fn(), signOut: jest.fn() };
+const mockRemote = { deleteRemoteAccount: jest.fn(), signOut: jest.fn(), setHealthSync: jest.fn() };
 jest.mock('@/modules/identity', () => ({
   ...jest.requireActual('@/modules/identity'),
   deleteRemoteAccount: () => mockRemote.deleteRemoteAccount(),
   signOut: () => mockRemote.signOut(),
+  setHealthSync: (on: boolean) => mockRemote.setHealthSync(on),
 }));
 
 /** Simule une ligne de profil reçue du serveur (déjà synchronisée, sans passer par la file d'envoi). */
@@ -239,6 +242,26 @@ describe('compte et données du téléphone', () => {
     await signOutFromPhone(db, true);
     const kept = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM subjects', []);
     expect(kept?.n).toBe(1);
+    db.close();
+  });
+
+  it('humeur et poids : synchronise avant et après ; choix refusé par le serveur → rien ne change', async () => {
+    const db = await createTestDb();
+    const steps: string[] = [];
+    const sync = jest.fn(async () => void steps.push('sync'));
+    mockRemote.setHealthSync.mockImplementation(async (on: boolean) => void steps.push(String(on)));
+    await changeHealthSync(db, 'user-a', true, sync);
+    expect(steps).toEqual(['sync', 'true', 'sync']);
+    expect(await isHealthSyncOn(db)).toBe(true);
+
+    mockRemote.setHealthSync.mockRejectedValueOnce(new AccountError('errors.network'));
+    await expect(changeHealthSync(db, 'user-a', false, sync)).rejects.toThrow();
+    expect(await isHealthSyncOn(db)).toBe(true);
+
+    await changeHealthSync(db, 'user-a', false, sync);
+    expect(await isHealthSyncOn(db)).toBe(false);
+    // Serveur pas encore vidé ici (faux envoi) : gardé pour la prochaine synchro.
+    expect(await healthRemovalPending(db)).toBe(true);
     db.close();
   });
 });

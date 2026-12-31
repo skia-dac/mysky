@@ -42,7 +42,8 @@ describe('base occupée : toutes les transactions réessaient', () => {
     expect(await listSubjects(db)).toHaveLength(1);
 
     await restoreSnapshot(db, await createSnapshot(db));
-    expect(attempts()).toBe(6);
+    // Écriture, lecture de la copie, restauration : trois transactions, trois essais chacune.
+    expect(attempts()).toBe(9);
     expect(await listSubjects(db)).toHaveLength(1);
     close();
   });

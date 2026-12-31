@@ -23,7 +23,9 @@ export {
   sendPasswordReset,
   signIn,
   signInWithProvider,
+  setHealthSync,
   signOut,
+  signOutOthers,
   signUp,
   updatePassword,
 } from './auth/service';
