@@ -5,7 +5,7 @@ import { logger } from '@/shared/logger';
 
 import { syncOnce, type SyncReport } from './engine';
 import { supabaseFileStore, syncFiles } from './files';
-import { supabaseRemote } from './remote';
+import { supabaseRemote, SYNC_BLOCKERS } from './remote';
 import { setSyncStatus } from './status';
 
 /** Reprise après un échec : 30 s, puis le double à chaque échec, jusqu'à 5 min. */
@@ -79,6 +79,15 @@ function start(db: Db, userId: string, fromRetry: boolean): Promise<SyncReport |
       setSyncStatus({ state: 'idle', lastError: null });
       return report;
     } catch (e) {
+      const blocked = Object.values(SYNC_BLOCKERS).find(
+        (b) => isAppError(e) && e.messageKey === b.messageKey,
+      );
+      if (blocked) {
+        // Réessayer ne sert à rien tant que l'utilisateur n'a pas agi ; la file reste entière.
+        cancelSyncRetry();
+        setSyncStatus({ state: blocked.state, lastError: blocked.messageKey });
+        return null;
+      }
       const offline = isAppError(e) && e.code === 'network';
       if (!offline) logger.error(e, { where: 'runSync' });
       setSyncStatus({

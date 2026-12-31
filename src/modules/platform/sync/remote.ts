@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
 import { AppError } from '@/shared/errors';
+import { logger } from '@/shared/logger';
 
 import type { Mutation, PullCursor, PushResult, RemoteApi, SyncedTable } from './engine';
 
@@ -16,6 +17,19 @@ export function withMargin(since: string): string {
   return Number.isFinite(t) ? new Date(t - PULL_MARGIN_MS).toISOString() : since;
 }
 
+/**
+ * Version du dialogue avec `mysky_push`. Le serveur refuse (MSK26) une app devenue trop ancienne
+ * pour lui parler sans risque ; à augmenter seulement si le sens des échanges change.
+ */
+export const SYNC_PROTOCOL = 1;
+
+/** Refus de tout l'envoi, que seul l'utilisateur peut débloquer. La file reste entière. */
+export const SYNC_BLOCKERS = {
+  MSK26: { state: 'updateRequired', messageKey: 'sync.updateRequired' },
+  MSK27: { state: 'consentRequired', messageKey: 'sync.consentRequired' },
+} as const;
+export type SyncBlock = (typeof SYNC_BLOCKERS)[keyof typeof SYNC_BLOCKERS]['state'];
+
 /** Réponses du serveur vérifiées avant usage : une forme inattendue devient une erreur claire. */
 const pushResultSchema = z.discriminatedUnion('status', [
   z.object({ mutation_id: z.string(), status: z.literal('applied'), version: z.number() }),
@@ -25,6 +39,12 @@ const pushResultSchema = z.discriminatedUnion('status', [
     mutation_id: z.string(),
     status: z.literal('conflict'),
     server: z.record(z.string(), z.unknown()),
+    server_now: z.string().optional(),
+  }),
+  z.object({
+    mutation_id: z.string(),
+    status: z.literal('unsupported'),
+    error: z.string(),
   }),
 ]);
 const pushResponseSchema = z.array(pushResultSchema);
@@ -36,13 +56,25 @@ function parseResponse<T>(schema: z.ZodType<T>, data: unknown, where: string): T
   return parsed.data;
 }
 
-function isNetwork(error: { message?: string; code?: string } | null): boolean {
-  const m = (error?.message ?? '').toLowerCase();
-  return m.includes('network') || m.includes('fetch') || m.includes('timeout');
+/** Pas de réseau ou délai dépassé : à réessayer plus tard, ce n'est pas une erreur de l'app. */
+export function isNetworkError(error: unknown): boolean {
+  const m = String((error as { message?: unknown } | null)?.message ?? '').toLowerCase();
+  return ['network', 'fetch', 'timeout', 'internet', 'unable to resolve host'].some((w) =>
+    m.includes(w),
+  );
 }
 
+/** PostgREST ou Postgres : la table n'existe pas (encore) sur ce serveur. */
+const MISSING_TABLE = new Set(['PGRST205', '42P01']);
+
 function toError(error: { message?: string; code?: string }, where: string): AppError {
-  return isNetwork(error)
+  const blocked = SYNC_BLOCKERS[error.code as keyof typeof SYNC_BLOCKERS];
+  if (blocked)
+    return new AppError('unknown', `${where}: ${error.code}`, {
+      cause: error,
+      messageKey: blocked.messageKey,
+    });
+  return isNetworkError(error)
     ? new AppError('network', where, { cause: error })
     : new AppError('unknown', `${where}: ${error.code ?? ''}`, { cause: error });
 }
@@ -51,7 +83,10 @@ function toError(error: { message?: string; code?: string }, where: string): App
 export function supabaseRemote(client: SupabaseClient): RemoteApi {
   return {
     async push(mutations: Mutation[]): Promise<PushResult[]> {
-      const { data, error } = await client.rpc('mysky_push', { p_mutations: mutations });
+      const { data, error } = await client.rpc('mysky_push', {
+        p_mutations: mutations,
+        p_protocol: SYNC_PROTOCOL,
+      });
       if (error) throw toError(error, 'push');
       return parseResponse<PushResult[]>(pushResponseSchema, data, 'push');
     },
@@ -70,6 +105,10 @@ export function supabaseRemote(client: SupabaseClient): RemoteApi {
         );
       } else if (cursor) q = q.gte('server_updated_at', withMargin(cursor.since));
       const { data, error } = await q;
+      if (error && MISSING_TABLE.has(error.code)) {
+        logger.warn('sync.missingTable', { table });
+        return null;
+      }
       if (error) throw toError(error, `pull:${table}`);
       return parseResponse(pullResponseSchema, data, `pull:${table}`);
     },

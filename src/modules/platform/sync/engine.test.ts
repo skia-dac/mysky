@@ -6,13 +6,15 @@ import {
   listSubjects,
   updateSubject,
 } from '@/modules/academic';
+import { saveProfile, setSyncCursor } from '@/modules/identity';
 import { createNote, deleteNote, listNotes, updateNote } from '@/modules/productivity';
-import type { Db } from '@/shared/db';
+import { migrate, migrations, type Db } from '@/shared/db';
 import { FakeServer } from '@/test/fakeServer';
 import { createTestDb } from '@/test/memoryDb';
 
 import { canRestore, ignoreConflict, listConflicts, restoreConflict } from './conflicts';
 import { conflictCount, pendingCount, repairStuckRows, syncOnce } from './engine';
+import { resendEverything } from './resend';
 
 const subject = { name: 'Maths', colorId: 'blue' };
 
@@ -528,6 +530,182 @@ describe('app fermée au milieu d’une synchronisation', () => {
     expect(await pendingCount(a)).toBe(0);
     expect(await conflictCount(a)).toBe(1);
     error.mockRestore();
+    a.close();
+    b.close();
+  });
+});
+
+describe('serveur et app de versions différentes', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-09-24T08:00:00.000Z') }));
+  afterEach(() => jest.useRealTimers());
+
+  it.each(['subjects', 'subjects.room'])(
+    'serveur qui ne connaît pas « %s » : la file reste, le reste passe, puis tout part',
+    async (unknown) => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const server = new FakeServer();
+      const b = await createTestDb();
+      await createNote(b, { title: 'De B', content: '' });
+      await syncOnce(b, server.remote());
+
+      const a = await createTestDb();
+      const id = await createSubject(a, subject);
+      await createNote(a, { title: 'De A', content: '' });
+      server.unknown.add(unknown);
+      const remote = server.remote();
+      const push = jest.spyOn(remote, 'push');
+      const r = await syncOnce(a, remote);
+      expect(r).toMatchObject({ unsupported: 1, pushed: 1, pulled: 1, rejected: 0 });
+      expect(push).toHaveBeenCalledTimes(1);
+      expect(await pendingCount(a)).toBe(1);
+      expect(await conflictCount(a)).toBe(0);
+
+      server.unknown.clear();
+      expect(await syncOnce(a, server.remote())).toMatchObject({ unsupported: 0, pushed: 1 });
+      expect(await pendingCount(a)).toBe(0);
+      expect(server.rows('subjects').map((s) => s.id)).toEqual([id]);
+      warn.mockRestore();
+      a.close();
+      b.close();
+    },
+  );
+
+  it('colonne ajoutée par une mise à jour : la valeur déjà sur le compte arrive, une seule relecture', async () => {
+    const server = new FakeServer();
+    const b = await createTestDb();
+    await saveProfile(b, { firstName: 'Ada', lastName: '' });
+    await b.runAsync('UPDATE profiles SET preferences = \'{"a":1}\'', []);
+    await syncOnce(b, server.remote());
+
+    // Téléphone resté à la version 20 : il reçoit le profil sans la colonne `preferences` (21).
+    const a = await createTestDb(20);
+    const row = server.rows('profiles')[0]!;
+    await a.runAsync(
+      `INSERT INTO profiles (id, created_at, updated_at, version, sync_status, first_name, last_name)
+       VALUES (?, ?, ?, 1, 'synced', 'Ada', '')`,
+      [String(row.id), String(row.created_at), String(row.updated_at)],
+    );
+    await setSyncCursor(a, 'profiles', String(row.server_updated_at));
+    await migrate(a, migrations);
+
+    // Première relecture coupée avant la fin : elle reprend à la synchronisation suivante.
+    const cut = server.remote();
+    const pull = cut.pull;
+    cut.pull = async (table, ...rest) => {
+      if (table === 'profiles') throw new Error('network lost');
+      return pull(table, ...rest);
+    };
+    await expect(syncOnce(a, cut)).rejects.toThrow();
+    expect((await syncOnce(a, server.remote())).pulled).toBe(1);
+    const got = await a.getFirstAsync<{ preferences: string }>(
+      'SELECT preferences FROM profiles',
+      [],
+    );
+    expect(got?.preferences).toBe('{"a":1}');
+    const again = server.remote();
+    const spy = jest.spyOn(again, 'pull');
+    expect((await syncOnce(a, again)).pulled).toBe(0);
+    expect(spy).toHaveBeenCalledWith(
+      'profiles',
+      expect.objectContaining({ since: row.server_updated_at }),
+      expect.anything(),
+    );
+    a.close();
+    b.close();
+  });
+});
+
+describe('téléphone dont l’horloge avance', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-09-24T08:00:00.000Z') }));
+  afterEach(() => jest.useRealTimers());
+
+  async function twoPhones(server: FakeServer) {
+    const ahead = await createTestDb();
+    const b = await createTestDb();
+    const id = await createSubject(ahead, subject);
+    await syncOnce(ahead, server.remote());
+    await syncOnce(b, server.remote());
+    return { ahead, b, id };
+  }
+
+  it('trois ans d’avance : une modification faite plus tard ailleurs gagne', async () => {
+    const server = new FakeServer();
+    const { ahead, b, id } = await twoPhones(server);
+    jest.setSystemTime(new Date('2029-09-24T09:00:00.000Z'));
+    await updateSubject(ahead, id, { ...subject, name: 'Horloge en avance' });
+    server.now = '2026-09-24T09:00:00.000Z';
+    await syncOnce(ahead, server.remote());
+
+    jest.setSystemTime(new Date('2026-09-24T10:00:00.000Z'));
+    server.now = '2026-09-24T10:00:00.000Z';
+    await updateSubject(b, id, { ...subject, name: 'Plus tard' });
+    await syncOnce(b, server.remote());
+    expect(server.rows('subjects')[0]!.name).toBe('Plus tard');
+    await syncOnce(ahead, server.remote());
+    expect((await listSubjects(ahead)).map((s) => s.name)).toEqual(['Plus tard']);
+    ahead.close();
+    b.close();
+  });
+
+  it.each([true, false])(
+    'l’heure de la modification est ramenée à celle du serveur (fusion par champ : %s)',
+    async (merge) => {
+      const server = new FakeServer();
+      const { ahead, b, id } = await twoPhones(server);
+      server.now = '2026-09-24T10:00:00.000Z';
+      jest.setSystemTime(new Date('2026-09-24T10:01:00.000Z'));
+      await updateSubject(b, id, { ...subject, name: 'Version B' });
+      await syncOnce(b, server.remote());
+      jest.setSystemTime(new Date('2029-09-24T09:00:00.000Z'));
+      await updateSubject(ahead, id, { ...subject, name: 'Horloge en avance' });
+      if (!merge) await ahead.runAsync('UPDATE sync_outbox SET base_payload = NULL', []);
+      expect((await syncOnce(ahead, server.remote())).conflicts).toBe(1);
+      expect((await listSubjects(ahead)).map((s) => s.name)).toEqual(['Version B']);
+      ahead.close();
+      b.close();
+    },
+  );
+});
+
+describe('serveur remis à une date passée', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-09-24T08:00:00.000Z') }));
+  afterEach(() => jest.useRealTimers());
+
+  it('tout est renvoyé : la ligne la plus récente gagne, même à numéro de version égal', async () => {
+    const server = new FakeServer();
+    const a = await createTestDb();
+    const b = await createTestDb();
+    const id = await createSubject(a, subject);
+    await syncOnce(a, server.remote());
+    await syncOnce(b, server.remote());
+    const dump = structuredClone(server.tables);
+
+    // Après la copie du serveur : A modifie à 9 h (version 2), B à 10 h (version 3) et crée une note.
+    jest.setSystemTime(new Date('2026-09-24T09:00:00.000Z'));
+    await updateSubject(a, id, { ...subject, name: '9 h' });
+    await syncOnce(a, server.remote());
+    await syncOnce(b, server.remote());
+    jest.setSystemTime(new Date('2026-09-24T10:00:00.000Z'));
+    await updateSubject(b, id, { ...subject, name: '10 h' });
+    const note = await createNote(b, { title: 'Après la copie', content: '' });
+    await syncOnce(b, server.remote());
+    await b.runAsync("INSERT INTO sync_files VALUES ('attachments/n/a.pdf', 'x')", []);
+
+    server.tables = dump;
+    server.applied.clear();
+    await resendEverything(b);
+    expect(await b.getAllAsync('SELECT * FROM sync_files', [])).toEqual([]);
+    await syncOnce(b, server.remote());
+    expect((await listSubjects(b)).map((s) => s.name)).toEqual(['10 h']);
+    expect(server.rows('subjects')[0]).toMatchObject({ name: '10 h', version: 2 });
+    expect(server.rows('notes').map((n) => n.id)).toEqual([note]);
+
+    // A connaît la version 2 d'avant (9 h) : elle ne doit pas écraser la version 2 d'aujourd'hui.
+    await resendEverything(a);
+    await syncOnce(a, server.remote());
+    expect(server.rows('subjects')[0]!.name).toBe('10 h');
+    expect((await listSubjects(a)).map((s) => s.name)).toEqual(['10 h']);
+    expect(await pendingCount(a)).toBe(0);
     a.close();
     b.close();
   });

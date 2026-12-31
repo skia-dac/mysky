@@ -40,6 +40,13 @@ jest.mock('@/modules/identity', () => ({
   ...jest.requireActual('@/modules/identity'),
   useAuth: () => mockAuth,
 }));
+const mockRunSync = jest.fn(async () => null);
+let mockSync: Record<string, unknown> = { state: 'idle', lastError: null };
+jest.mock('@/modules/platform', () => ({
+  ...jest.requireActual('@/modules/platform'),
+  useSyncStatus: () => mockSync,
+  runSync: () => mockRunSync(),
+}));
 jest.mock('@/workflows', () => ({
   ...jest.requireActual('@/workflows'),
   pushBeforeErase: (...args: unknown[]) => mockPush(...(args as [])),
@@ -58,6 +65,7 @@ beforeAll(async () => {
 afterAll(() => mockDb.close());
 beforeEach(() => {
   mockLeft = [];
+  mockSync = { state: 'idle', lastError: null };
   [mockPush, mockSignOutFromPhone, mockToast].forEach((m) => m.mockClear());
   jest.mocked(router.replace).mockClear();
 });
@@ -78,7 +86,7 @@ function answer(choices: string[]) {
   return shown;
 }
 
-async function openSignOut() {
+async function openAccount() {
   await render(
     <SafeAreaProvider
       initialMetrics={{
@@ -92,6 +100,10 @@ async function openSignOut() {
     </SafeAreaProvider>,
   );
   await flush();
+}
+
+async function openSignOut() {
+  await openAccount();
   await fireEvent.press(screen.getByRole('button', { name: t('account.signOut') }));
   await flush();
 }
@@ -124,5 +136,21 @@ describe('Compte › Se déconnecter', () => {
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(mockSignOutFromPhone).toHaveBeenCalledWith(mockDb, false, { discardUnsynced: false });
     expect(router.replace).toHaveBeenCalledWith('/onboarding');
+  });
+});
+
+describe('Compte : le serveur refuse la synchronisation', () => {
+  it('accord manquant : le demande ici, même si ce téléphone croyait l’avoir', async () => {
+    mockSync = { state: 'consentRequired', lastError: 'sync.consentRequired' };
+    await openAccount();
+    expect(screen.getByText(t('consent.title'))).toBeTruthy();
+    expect(screen.queryByText(t('sync.now'))).toBeNull();
+  });
+
+  it('app trop ancienne : dit de la mettre à jour', async () => {
+    mockSync = { state: 'updateRequired', lastError: 'sync.updateRequired' };
+    await openAccount();
+    expect(screen.getByText(t('sync.updateRequired'))).toBeTruthy();
+    expect(screen.queryByText(t('sync.upToDate'))).toBeNull();
   });
 });

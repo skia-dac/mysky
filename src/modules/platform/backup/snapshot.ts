@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
-import { newId, notifyChange, nowIso, type Db, type SqlValue } from '@/shared/db';
+import { newId, notifyChange, nowIso, writeAppSetting, type Db, type SqlValue } from '@/shared/db';
 import { AppError } from '@/shared/errors';
+
+import { REFILL_KEY } from '../sync/refill';
 
 /**
  * Sauvegarde locale : une photo complète de la base, en JSON.
@@ -183,6 +185,9 @@ export async function restoreSnapshot(db: Db, snapshot: BackupSnapshot): Promise
     // absente ou incomplète (sauvegarde partielle, ancienne version) ne serait jamais redemandée.
     // Relire tout est sans risque : même version = ignorée, modification locale en attente = gardée.
     await txn.runAsync(`DELETE FROM app_settings WHERE key LIKE ?`, [`${SYNC_CURSOR_PREFIX}%`]);
+    // Copie d'avant une mise à jour : ses lignes n'ont pas les nouvelles colonnes du compte.
+    if (snapshot.schemaVersion < (await schemaVersionOf(txn)))
+      await writeAppSetting(txn, REFILL_KEY, true, true);
     for (const r of removedExceptions) {
       await txn.runAsync(
         `INSERT INTO sync_outbox (mutation_id, entity, entity_id, operation, payload, base_version, created_at)

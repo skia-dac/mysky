@@ -12,7 +12,9 @@ import {
   conflictCount,
   getSyncStatus,
   pendingCount,
+  pendingFileCount,
   runSync,
+  syncBlock,
   useSyncStatus,
 } from '@/modules/platform';
 import { useDb, useLiveQuery } from '@/shared/db';
@@ -56,6 +58,7 @@ export default function AccountScreen() {
       owner: await getAccountOwner(d),
       last: await getLastSyncAt(d),
       pending: await pendingCount(d),
+      files: await pendingFileCount(d),
       conflicts: await conflictCount(d),
     }),
     [
@@ -69,6 +72,8 @@ export default function AccountScreen() {
       'exams',
       'habits',
       'habit_logs',
+      'attachments',
+      'profiles',
     ],
     // La date de dernière synchro est écrite sans notification : on relit à chaque fin de synchro.
     [sync.state],
@@ -95,16 +100,17 @@ export default function AccountScreen() {
     if (!userId) return;
     await runSync(db, userId);
     const after = getSyncStatus();
-    if (after.state === 'error' || after.state === 'offline') {
+    if (after.state === 'error' || after.state === 'offline' || syncBlock(after)) {
       showError(after.lastError ?? 'sync.error');
     }
   };
 
-  if (userId && !consented) {
+  // Accord absent ici, ou refusé par le serveur (qui lit l'accord enregistré avec le compte).
+  if (userId && (!consented || sync.state === 'consentRequired')) {
     return (
       <ScrollView contentContainerStyle={{ padding: spacing.xl, gap: spacing.lg }}>
         <Stack.Screen options={{ title: t('account.title') }} />
-        <ConsentCard />
+        <ConsentCard onAccepted={consented ? () => void runSync(db, userId) : undefined} />
       </ScrollView>
     );
   }
@@ -142,13 +148,17 @@ export default function AccountScreen() {
         ? t('sync.offline')
         : sync.state === 'error'
           ? t('sync.error')
-          : d?.pending
-            ? t('sync.pending', { count: d.pending })
-            : t('sync.upToDate');
+          : sync.state === 'updateRequired'
+            ? t('sync.updateRequired')
+            : d?.pending
+              ? t('sync.pending', { count: d.pending })
+              : d?.files
+                ? t('sync.pendingFiles', { count: d.files })
+                : t('sync.upToDate');
   const tone =
     sync.state === 'error'
       ? 'danger'
-      : sync.state === 'offline' || d?.pending
+      : sync.state === 'offline' || sync.state === 'updateRequired' || d?.pending || d?.files
         ? 'warning'
         : 'success';
 

@@ -207,4 +207,21 @@ describe('restauration et curseurs de synchronisation', () => {
     a.close();
     b.close();
   });
+
+  it('copie d’avant une mise à jour : les nouvelles colonnes du compte reviennent, à version égale', async () => {
+    const server = new FakeServer();
+    const phone = await createTestDb();
+    await createSubject(phone, { name: 'Maths', colorId: 'blue', room: 'B12' });
+    await syncOnce(phone, server.remote());
+    const now = await createSnapshot(phone);
+    // La même copie, faite par une version qui n'avait pas la colonne `room`.
+    const older = { ...now.tables.subjects![0]! };
+    delete older.room;
+    const tables = { ...now.tables, subjects: [older], app_settings: [] };
+    await restoreSnapshot(phone, { ...now, schemaVersion: now.schemaVersion - 1, tables });
+    expect((await listSubjects(phone))[0]!.room).toBeNull();
+    await syncOnce(phone, server.remote());
+    expect((await listSubjects(phone))[0]!.room).toBe('B12');
+    phone.close();
+  });
 });

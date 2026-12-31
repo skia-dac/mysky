@@ -86,7 +86,9 @@ export type {
   SyncedTable,
   SyncReport,
 } from './sync/engine';
+export { pendingFileCount } from './sync/files';
 export { PULL_MARGIN_MS, withMargin } from './sync/remote';
+export type { SyncBlock } from './sync/remote';
 export { cancelSyncRetry, pendingRetryDelay, runSync } from './sync/runner';
 export {
   canRestore,
@@ -102,7 +104,7 @@ export type {
   RejectionKind,
   SyncConflict,
 } from './sync/conflicts';
-export { getSyncStatus, useSyncStatus } from './sync/status';
+export { getSyncStatus, syncBlock, useSyncStatus } from './sync/status';
 export type { SyncStatus } from './sync/status';
 export { SyncGate } from './sync/SyncGate';
 export {

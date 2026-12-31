@@ -3,6 +3,7 @@ import { newId, notifyChange, nowIso, SYNCED_TABLES, type Db, type SqlValue } fr
 import { logger } from '@/shared/logger';
 
 import { deleteLocalFile } from '../files/attachments';
+import { finishRefill, prepareRefill } from './refill';
 
 /** Colonnes qui désignent un fichier sur le téléphone : effacé quand la ligne arrive supprimée. */
 const FILE_COLUMNS: Partial<Record<string, string>> = {
@@ -38,7 +39,15 @@ export type PushResult =
   | { mutation_id: string; status: 'applied'; version: number }
   | { mutation_id: string; status: 'missing' }
   | { mutation_id: string; status: 'rejected'; reason: string }
-  | { mutation_id: string; status: 'conflict'; server: Record<string, unknown> };
+  /** Table ou colonne inconnue du serveur (il est plus ancien que l'app) : à renvoyer plus tard. */
+  | { mutation_id: string; status: 'unsupported'; error: string }
+  | {
+      mutation_id: string;
+      status: 'conflict';
+      server: Record<string, unknown>;
+      /** Heure du serveur, au format de `updated_at`. */
+      server_now?: string | undefined;
+    };
 
 /**
  * Position de lecture : `since` = dernier `server_updated_at` appliqué ; `afterId` = id de la dernière
@@ -50,12 +59,15 @@ export type PullCursor = { since: string; afterId: string | null };
 /** Ce que le moteur attend du serveur (Supabase en vrai, un faux serveur dans les tests). */
 export interface RemoteApi {
   push(mutations: Mutation[]): Promise<PushResult[]>;
-  /** Lignes modifiées après le curseur, triées par (`server_updated_at`, `id`). */
+  /**
+   * Lignes modifiées après le curseur, triées par (`server_updated_at`, `id`) ; null si le serveur
+   * n'a pas (encore) cette table.
+   */
   pull(
     table: SyncedTable,
     cursor: PullCursor | null,
     limit: number,
-  ): Promise<Record<string, unknown>[]>;
+  ): Promise<Record<string, unknown>[] | null>;
 }
 
 export type SyncReport = {
@@ -65,6 +77,8 @@ export type SyncReport = {
   skipped: number;
   /** Modifications refusées par le serveur (données invalides) : gardées dans `sync_conflicts`. */
   rejected: number;
+  /** Modifications que le serveur ne sait pas encore ranger : elles restent dans la file. */
+  unsupported: number;
 };
 
 export type SyncOptions = { pageSize?: number };
@@ -322,7 +336,7 @@ async function recordConflict(
 }
 
 /** Effet d'un envoi, compté seulement une fois la transaction validée. */
-type PushOutcome = Pick<SyncReport, 'pushed' | 'conflicts' | 'rejected'> & {
+type PushOutcome = Pick<SyncReport, 'pushed' | 'conflicts' | 'rejected' | 'unsupported'> & {
   retry: boolean;
   changed: string[];
 };
@@ -359,12 +373,16 @@ async function applyPushResult(
     logger.warn('sync.rejected', { entity: g.entity, reason: r.reason });
     outcome.changed.push(g.entity);
     outcome.rejected++;
+  } else if (r.status === 'unsupported') {
+    // Rien ne bouge : la file garde la modification jusqu'à la mise à jour du serveur.
+    logger.warn('sync.unsupported', { entity: g.entity, reason: r.error });
+    outcome.unsupported++;
   } else {
     const local = await localRow(txn, g.entity, g.id);
     if (!local) return;
-    if (await mergeFields(txn, g, local, r.server, outcome)) return;
+    if (await mergeFields(txn, g, local, r.server, r.server_now, outcome)) return;
     const serverUpdated = String(r.server.updated_at ?? '');
-    if (String(local.updated_at ?? '') >= serverUpdated) {
+    if (editedAt(local, r.server_now) >= serverUpdated) {
       // Notre modification est la plus récente : on la renvoie sur la version du serveur. Une
       // création déjà arrivée (réponse perdue) n'est pas un conflit : c'est la même saisie.
       if (g.mutation.operation !== 'create' && differs(local, r.server)) {
@@ -393,6 +411,7 @@ const emptyOutcome = (): PushOutcome => ({
   pushed: 0,
   conflicts: 0,
   rejected: 0,
+  unsupported: 0,
   retry: false,
   changed: [],
 });
@@ -427,6 +446,7 @@ async function applyPushResults(
       total.pushed += one.pushed;
       total.conflicts += one.conflicts;
       total.rejected += one.rejected;
+      total.unsupported += one.unsupported;
       total.retry ||= one.retry;
       total.changed.push(...one.changed);
     }
@@ -445,6 +465,15 @@ const TECHNICAL = new Set(['id', 'version', 'sync_status', 'created_at', 'update
 const differs = (local: Row, server: Record<string, unknown>) =>
   Object.keys(local).some((k) => !TECHNICAL.has(k) && k in server && !same(local[k], server[k]));
 
+/**
+ * Heure de la modification locale, jamais après celle du serveur : un téléphone dont l'horloge
+ * avance ne doit pas gagner tous les conflits.
+ */
+function editedAt(local: Row, serverNow: string | undefined): string {
+  const at = String(local.updated_at ?? '');
+  return serverNow && serverNow < at ? serverNow : at;
+}
+
 const serverAsRow = (server: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(server).filter(([k]) => !SERVER_ONLY.has(k))) as Row;
 
@@ -459,6 +488,7 @@ async function mergeFields(
   g: Group,
   local: Row,
   server: Record<string, unknown>,
+  serverNow: string | undefined,
   outcome: PushOutcome,
 ): Promise<boolean> {
   if (server.deleted_at || local.deleted_at) return false;
@@ -486,7 +516,7 @@ async function mergeFields(
       !same(server[k], local[k]) &&
       !sent.get(k)!.some((v) => same(v, server[k])),
   );
-  const localWins = String(local.updated_at ?? '') >= String(server.updated_at ?? '');
+  const localWins = editedAt(local, serverNow) >= String(server.updated_at ?? '');
   const kept = mine.filter(
     (k) => !same(server[k], local[k]) && (localWins || !contested.includes(k)),
   );
@@ -517,19 +547,25 @@ async function mergeFields(
 }
 
 async function push(db: Db, remote: RemoteApi, report: SyncReport, changed: Set<string>) {
+  // Modifications que ce serveur ne sait pas ranger : une seule tentative par synchronisation.
+  const unsupported = new Set<string>();
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const groups = await buildGroups(db);
+    const groups = (await buildGroups(db)).filter((g) => !unsupported.has(`${g.entity}:${g.id}`));
     if (groups.length === 0) return;
     let retry = false;
     for (let i = 0; i < groups.length; i += PUSH_BATCH) {
       const batch = groups.slice(i, i + PUSH_BATCH);
       const results = await remote.push(batch.map((g) => g.mutation));
       const byId = new Map(results.map((r) => [r.mutation_id, r]));
+      for (const g of batch)
+        if (byId.get(g.mutation.mutation_id)?.status === 'unsupported')
+          unsupported.add(`${g.entity}:${g.id}`);
       for (let j = 0; j < batch.length; j += APPLY_BATCH) {
         const outcome = await applyPushResults(db, batch.slice(j, j + APPLY_BATCH), byId);
         report.pushed += outcome.pushed;
         report.conflicts += outcome.conflicts;
         report.rejected += outcome.rejected;
+        report.unsupported += outcome.unsupported;
         for (const table of outcome.changed) changed.add(table);
         retry ||= outcome.retry;
       }
@@ -594,14 +630,22 @@ async function pull(
   changed: Set<string>,
   pageSize: number,
 ) {
+  const refill = await prepareRefill(db);
   for (const table of SYNCED_TABLES) {
     const saved = await getSyncCursor(db, table);
     let cursor: PullCursor | null = saved ? { since: saved, afterId: null } : null;
     for (;;) {
       const page = await remote.pull(table, cursor, pageSize);
-      if (page.length === 0) break;
-      const filesToDelete: string[] = [];
+      // Table absente d'un serveur plus ancien : son curseur reste, les autres tables continuent.
+      if (!page || page.length === 0) break;
+      let filesToDelete: string[] = [];
+      let pulled = 0;
+      let skipped = 0;
       await db.withExclusiveTransactionAsync(async (txn) => {
+        // La transaction peut être rejouée (base occupée) : rien ne doit compter deux fois.
+        filesToDelete = [];
+        pulled = 0;
+        skipped = 0;
         // Un enfant peut arriver avant son parent (autre table) : clés étrangères vérifiées à la fin.
         await txn.execAsync('PRAGMA defer_foreign_keys = ON');
         for (const row of dedupeById(page)) {
@@ -611,11 +655,15 @@ async function pull(
             [id],
           );
           if (local && local.sync_status !== 'synced') {
-            report.skipped++;
+            skipped++;
             continue;
           }
-          // Déjà appliquée (relecture avec marge) : même version = même contenu.
-          if (local && Number(local.version) === Number(row.version)) continue;
+          // Déjà appliquée (relecture avec marge) : même version = même contenu, sauf une colonne
+          // que l'ancienne version de l'app ne connaissait pas (voir refill.ts).
+          if (local && Number(local.version) === Number(row.version)) {
+            const full = refill ? await localRow(txn, table, id) : null;
+            if (!full || !differs(full, row)) continue;
+          }
           const fileColumn = FILE_COLUMNS[table];
           if (fileColumn && row.deleted_at) {
             const local = await txn.getFirstAsync<Record<string, unknown>>(
@@ -627,10 +675,12 @@ async function pull(
               filesToDelete.push(local.path);
           }
           await applyServerRow(txn, table, row);
-          report.pulled++;
-          changed.add(table);
+          pulled++;
         }
       });
+      report.pulled += pulled;
+      report.skipped += skipped;
+      if (pulled > 0) changed.add(table);
       // Supprimé sur un autre appareil : le fichier n'a plus de raison de rester ici.
       for (const path of filesToDelete) {
         try {
@@ -645,6 +695,7 @@ async function pull(
       if (page.length < pageSize) break;
     }
   }
+  if (refill) await finishRefill(db);
 }
 
 /** Une synchronisation complète : réparation des lignes bloquées, envoi, puis réception. */
@@ -653,7 +704,14 @@ export async function syncOnce(
   remote: RemoteApi,
   options: SyncOptions = {},
 ): Promise<SyncReport> {
-  const report: SyncReport = { pushed: 0, pulled: 0, conflicts: 0, skipped: 0, rejected: 0 };
+  const report: SyncReport = {
+    pushed: 0,
+    pulled: 0,
+    conflicts: 0,
+    skipped: 0,
+    rejected: 0,
+    unsupported: 0,
+  };
   const changed = new Set<string>();
   try {
     // Au lancement comme aux suivantes : rapide, et sans effet sur une base saine.

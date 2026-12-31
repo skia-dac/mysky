@@ -1,5 +1,8 @@
+import { createSubject } from '@/modules/academic';
+import { startDeadline } from '@/shared/timeout';
 import { createTestDb } from '@/test/memoryDb';
 
+import { pendingCount } from './engine';
 import {
   cancelSyncRetry,
   pendingRetryDelay,
@@ -7,10 +10,18 @@ import {
   RETRY_START_MS,
   runSync,
 } from './runner';
-import { getSyncStatus } from './status';
+import { getSyncStatus, syncBlock } from './status';
 
 /** Faux client Supabase : les lectures échouent (réseau) tant que `online` est faux ; `calls` les compte. */
-const fake = { online: false, calls: 0 };
+const fake = {
+  online: false,
+  calls: 0,
+  /** Réponse à l'envoi (`mysky_push`) ; null = comme les lectures. */
+  push: null as null | (() => Promise<unknown>),
+};
+const mockRpc = jest.fn(async (_name: string, _args: unknown) =>
+  fake.push ? fake.push() : answer(),
+);
 const answer = () =>
   fake.online
     ? { data: [], error: null }
@@ -25,7 +36,7 @@ const query = () => {
 jest.mock('@/modules/identity', () => ({
   ...jest.requireActual('@/modules/identity'),
   getSupabase: () => ({
-    rpc: async () => answer(),
+    rpc: (name: string, args: unknown) => mockRpc(name, args),
     from: () => query(),
     storage: { from: () => ({}) },
   }),
@@ -36,6 +47,8 @@ describe('reprise de la synchronisation', () => {
     jest.useFakeTimers();
     fake.online = false;
     fake.calls = 0;
+    fake.push = null;
+    mockRpc.mockClear();
   });
   afterEach(() => {
     cancelSyncRetry();
@@ -87,6 +100,50 @@ describe('reprise de la synchronisation', () => {
     expect(pendingRetryDelay()).toBeNull();
     await jest.advanceTimersByTimeAsync(RETRY_MAX_MS);
     expect(fake.calls).toBe(2);
+    db.close();
+  });
+
+  it('requête sans réponse : abandonnée après 30 s, « hors ligne », et la suivante démarre', async () => {
+    const db = await createTestDb();
+    await createSubject(db, { name: 'Maths', colorId: 'blue' });
+    fake.online = true;
+    // Comme le client Supabase (voir fetchWithTimeout) : la requête ne répond jamais.
+    const REQUEST_MS = 30_000;
+    fake.push = () =>
+      startDeadline(REQUEST_MS)
+        .race(new Promise<unknown>(() => undefined))
+        .catch((e: Error) => ({ data: null, error: { message: `${e.name}: ${e.message}` } }));
+    const run = runSync(db, 'u1');
+    await jest.advanceTimersByTimeAsync(REQUEST_MS - 1);
+    expect(getSyncStatus().state).toBe('syncing');
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(run).resolves.toBeNull();
+    expect(getSyncStatus().state).toBe('offline');
+    expect(await pendingCount(db)).toBe(1);
+    expect(pendingRetryDelay()).toBe(RETRY_START_MS);
+    await jest.advanceTimersByTimeAsync(RETRY_START_MS);
+    expect(mockRpc).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(REQUEST_MS);
+    db.close();
+  });
+
+  it.each([
+    ['MSK26', 'updateRequired'],
+    ['MSK27', 'consentRequired'],
+  ])('refus %s : état « %s », file gardée, aucune reprise automatique', async (code, state) => {
+    const db = await createTestDb();
+    await createSubject(db, { name: 'Maths', colorId: 'blue' });
+    fake.online = true;
+    fake.push = async () => ({ data: null, error: { code, message: 'refused' } });
+    expect(await runSync(db, 'u1')).toBeNull();
+    expect(mockRpc).toHaveBeenCalledWith(
+      'mysky_push',
+      expect.objectContaining({ p_protocol: 1, p_mutations: [expect.anything()] }),
+    );
+    expect(getSyncStatus()).toEqual({ state, lastError: `sync.${state}` });
+    expect(syncBlock()).toBe(state);
+    expect(await pendingCount(db)).toBe(1);
+    expect(pendingRetryDelay()).toBeNull();
     db.close();
   });
 });

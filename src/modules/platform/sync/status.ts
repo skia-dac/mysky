@@ -1,8 +1,14 @@
 import { useSyncExternalStore } from 'react';
 
-/** État de la synchronisation affiché dans l'app (en mémoire ; la date de dernière synchro est en base). */
+import type { SyncBlock } from './remote';
+
+/**
+ * État de la synchronisation affiché dans l'app (en mémoire ; la date de dernière synchro est en
+ * base). `updateRequired` (app trop ancienne) et `consentRequired` (accord âge / parent manquant) :
+ * le serveur refuse l'envoi, la file est gardée, et l'app ne réessaie pas toute seule.
+ */
 export type SyncStatus = {
-  state: 'idle' | 'syncing' | 'offline' | 'error';
+  state: 'idle' | 'syncing' | 'offline' | 'error' | SyncBlock;
   lastError: string | null;
 };
 
@@ -16,6 +22,11 @@ export function setSyncStatus(next: Partial<SyncStatus>): void {
 
 export function getSyncStatus(): SyncStatus {
   return status;
+}
+
+/** Ce que l'utilisateur doit faire pour que la synchronisation reprenne, ou null. */
+export function syncBlock(s: SyncStatus = status): SyncBlock | null {
+  return s.state === 'updateRequired' || s.state === 'consentRequired' ? s.state : null;
 }
 
 export function useSyncStatus(): SyncStatus {
