@@ -5,10 +5,12 @@ import 'expo-router/entry';
 
 import {
   defineNotificationsTask,
+  installErrorReporting,
   SubjectConfigScreen,
   widgetTaskHandler,
 } from '@/modules/platform';
 import { registerAndroidWidgetHandlers } from '@/modules/platform/widgets/android/widgetNative';
 
+installErrorReporting();
 registerAndroidWidgetHandlers(widgetTaskHandler, SubjectConfigScreen);
 defineNotificationsTask();

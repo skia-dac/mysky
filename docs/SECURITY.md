@@ -123,6 +123,13 @@ La CI GitHub (`.github/workflows/ci.yml`) relance tout à chaque push et pull re
 - **Sans serveur configuré** : repli `mailto:` vers l'adresse de contact publique ; rien n'est envoyé sans l'action de l'utilisateur dans sa messagerie.
 - **Erreurs** : codes courts gardés localement (`network`, `rate_limited`…), messages traduits à l'écran, jamais de message technique.
 
+## 4m. Rapports d'erreur
+
+- **Désactivés par défaut** (Réglages › Confidentialité). Le consentement est l'existence du fichier privé `error-reports.json` : sans lui, rien n'est gardé ni envoyé. Désactiver ou « Supprimer toutes mes données » l'efface. Hors sauvegarde et hors synchronisation.
+- **Contenu** : type de l'erreur, endroit, positions dans le code, version, système, date. **Jamais le message** de l'erreur, qui peut contenir un texte de l'utilisateur.
+- **Serveur** : `public.error_reports`, sans `user_id`, RLS sans aucune policy, écriture seule par `mysky_report_errors` (20 par envoi, 60 par jour et par identifiant aléatoire, effacés après 90 jours, au prochain envoi). Limite connue : l'identifiant peut être changé, comme `device_ref` (§4l).
+- **Limite** : seules les erreurs JavaScript sont vues. Plantages natifs : Android vitals et Xcode Organizer (`docs/CHECKLIST-LANCEMENT.md`).
+
 ## 5. Erreurs
 
 - L'utilisateur ne voit jamais un message technique (« Error 500 »). `userMessageKey()` transforme toute erreur en message clair et traduit.

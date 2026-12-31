@@ -6,7 +6,7 @@ import {
   listSubjects,
   updateSubject,
 } from '@/modules/academic';
-import { createNote, deleteNote, listNotes } from '@/modules/productivity';
+import { createNote, deleteNote, listNotes, updateNote } from '@/modules/productivity';
 import type { Db } from '@/shared/db';
 import { FakeServer } from '@/test/fakeServer';
 import { createTestDb } from '@/test/memoryDb';
@@ -391,12 +391,21 @@ describe('app fermée au milieu d’une synchronisation', () => {
   beforeEach(() => jest.useFakeTimers({ now: new Date('2026-09-24T08:00:00.000Z') }));
   afterEach(() => jest.useRealTimers());
 
-  /** Une base qui « meurt » à la première écriture correspondante, comme une app fermée. */
+  /** Une base qui « meurt » à la première écriture correspondante : plus rien ne répond ensuite. */
   function dyingAt(db: Db, pattern: RegExp): Db {
+    let dead = false;
+    const alive = () => {
+      if (dead) throw new Error('app fermée');
+    };
     const wrap = (inner: Db): Db => ({
       ...inner,
+      execAsync: async (source) => {
+        alive();
+        return inner.execAsync(source);
+      },
       runAsync: async (source, params) => {
-        if (pattern.test(source)) throw new Error('app fermée');
+        dead ||= pattern.test(source);
+        alive();
         return inner.runAsync(source, params);
       },
       withExclusiveTransactionAsync: (task) =>
@@ -492,5 +501,31 @@ describe('app fermée au milieu d’une synchronisation', () => {
     await syncOnce(a, server.remote());
     expect(server.rows('notes')[0]!.deleted_at).toBeTruthy();
     a.close();
+  });
+
+  it('élément impossible à appliquer (parent pas encore reçu) : la réception continue', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const server = new FakeServer();
+    const a = await createTestDb();
+    const b = await createTestDb();
+    const note = await createNote(a, { title: 'Note', content: '' });
+    await syncOnce(a, server.remote());
+    await syncOnce(b, server.remote());
+    await updateNote(a, note, { title: 'Modif A', content: '' });
+    jest.setSystemTime(new Date('2026-09-24T09:00:00.000Z'));
+    const parent = await createSubject(b, subject);
+    await updateNote(b, note, { title: 'Modif B', content: '', subjectId: parent });
+    await syncOnce(b, server.remote());
+
+    await syncOnce(a, server.remote());
+    expect((await listSubjects(a)).map((s) => s.name)).toEqual(['Maths']);
+    expect(await pendingCount(a)).toBe(1);
+    await syncOnce(a, server.remote());
+    expect((await listNotes(a)).map((n) => n.title)).toEqual(['Modif B']);
+    expect(await pendingCount(a)).toBe(0);
+    expect(await conflictCount(a)).toBe(1);
+    error.mockRestore();
+    a.close();
+    b.close();
   });
 });

@@ -142,3 +142,9 @@ export {
 } from './feedback/service';
 export type { FeedbackSendReport, SubmitOutcome } from './feedback/service';
 export { FeedbackGate } from './feedback/FeedbackGate';
+export { ErrorReportsGate } from './errorReports/ErrorReportsGate';
+export {
+  errorReportsEnabled,
+  installErrorReporting,
+  setErrorReportsEnabled,
+} from './errorReports/service';

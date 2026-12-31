@@ -579,6 +579,59 @@ check(
   kept,
 );
 
+await db.exec(
+  `update public.feedback set created_at = now() - interval '13 months' where id = '${fbA}'`,
+);
+await submitAs(null, feedback({ device_ref: 'device-ref-purge' }));
+const purged = (await db.query('select 1 from public.feedback where id = $1', [fbA])).rows.length;
+check('retour : effacé après 12 mois', purged === 0, purged);
+
+// ─── Rapports d'erreur ───
+const report = (n) => ({
+  id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+  name: 'TypeError',
+  place: 'sync',
+  fatal: true,
+  stack: 'save index.bundle:1:2',
+  app_version: '1.0.0',
+  os: 'android 35',
+  happened_at: '2026-12-31T10:00:00Z',
+});
+const sendErrors = (ref, reports) =>
+  asAnon(
+    async () =>
+      (
+        await db.query('select public.mysky_report_errors($1::jsonb) as n', [
+          JSON.stringify({ ref, reports }),
+        ])
+      ).rows[0].n,
+  );
+const errorCount = async () =>
+  (await db.query('select count(*)::int as n from public.error_reports')).rows[0].n;
+await sendErrors('ref-erreurs-1', [report(1), { ...report(2), id: 'pas-un-uuid' }, report(3)]);
+check('erreurs : un rapport mal formé est ignoré, les autres passent', (await errorCount()) === 2);
+await sendErrors('ref-erreurs-1', [report(1)]);
+check('erreurs : un rapport renvoyé est enregistré une fois', (await errorCount()) === 2);
+for (let i = 0; i < 5; i++)
+  await sendErrors(
+    'ref-erreurs-2',
+    Array.from({ length: 30 }, (_, k) => report(100 + i * 30 + k)),
+  );
+check('erreurs : 20 par envoi et 60 par jour au plus', (await errorCount()) === 62);
+const errDenied = await refusal(() => asAnon(() => db.query('select * from public.error_reports')));
+check('erreurs : anon ne peut pas lire', /permission denied/i.test(errDenied ?? ''), errDenied);
+const errDeniedUser = await refusal(() =>
+  as(B, () => db.query('select * from public.error_reports')),
+);
+check(
+  'erreurs : authenticated ne peut pas lire',
+  /permission denied/i.test(errDeniedUser ?? ''),
+  errDeniedUser,
+);
+await db.exec("update public.error_reports set created_at = now() - interval '91 days'");
+await sendErrors('ref-erreurs-3', [report(900)]);
+check('erreurs : effacées après 90 jours', (await errorCount()) === 1);
+
 await db.close();
 if (failures > 0) {
   console.error(`${failures} échec(s)`);

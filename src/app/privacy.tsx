@@ -6,7 +6,7 @@ import { LEGAL } from '@/shared/legal';
 import { useTheme } from '@/shared/theme';
 import { AppText, Card } from '@/shared/ui';
 
-/** Ordre des sections (mêmes clés que docs/PRIVACY_POLICY.md). */
+/** Ordre des sections (même ordre dans scripts/build-privacy.mjs). */
 const SECTIONS = [
   'who',
   'summary',
@@ -20,6 +20,7 @@ const SECTIONS = [
   'rights',
   'account',
   'feedback',
+  'errors',
   'changes',
 ] as const;
 

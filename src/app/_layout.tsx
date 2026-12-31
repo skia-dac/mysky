@@ -25,6 +25,7 @@ import { MoneyGate } from '@/components/MoneyGate';
 import { AppearanceProvider, AuthProvider, LanguageGate, SpacesProvider } from '@/modules/identity';
 import {
   BackupGate,
+  ErrorReportsGate,
   FeedbackGate,
   LockGate,
   NotificationsGate,
@@ -73,6 +74,7 @@ export default function RootLayout() {
               <AccountGate />
               <BackupGate />
               <FeedbackGate />
+              <ErrorReportsGate />
               <MoneyGate />
               <AppearanceProvider>
                 <SpacesProvider>

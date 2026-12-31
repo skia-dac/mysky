@@ -80,6 +80,7 @@
     "audit:prod": "node scripts/audit-prod.mjs",
     "doctor": "expo-doctor",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run test:server",
+    "privacy:build": "node scripts/build-privacy.mjs",
     "test:server": "node scripts/verify-server-sql.mjs",
     "check:bundle": "expo export --platform ios --platform android --output-dir .expo-export-check"
   },

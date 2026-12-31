@@ -38,9 +38,11 @@ import {
 import {
   backupMessageKey,
   canUseAppLock,
+  errorReportsEnabled,
   listBackups,
   readBackup,
   restoreBackup,
+  setErrorReportsEnabled,
   snapshotSummary,
   writeBackup,
   type BackupFile,
@@ -49,6 +51,7 @@ import {
   feedbackCounts,
 } from '@/modules/platform';
 import { useSpaces } from '@/shared/SpacesContext';
+import { accountsConfigured } from '@/shared/config/env';
 import { useDb, useLiveQuery } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
 import { formatDateTime } from '@/shared/format';
@@ -99,6 +102,7 @@ export default function SettingsScreen() {
   const [weekStart, setWeekStartState] = useState<WeekStart>(1);
   const [lastBackup, setLastBackup] = useState<string | null>(null);
   const [appLock, setAppLock] = useState(false);
+  const [errorReports, setErrorReports] = useState(errorReportsEnabled);
   const [backups, setBackups] = useState<BackupFile[]>([]);
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [busy, setBusy] = useState(false);
@@ -205,6 +209,15 @@ export default function SettingsScreen() {
     }
     setAppLock(value);
     setAppLockEnabled(db, value).catch((e: unknown) => showError(userMessageKey(e)));
+  };
+
+  const toggleErrorReports = (value: boolean) => {
+    try {
+      setErrorReportsEnabled(value);
+      setErrorReports(value);
+    } catch (e) {
+      showError(userMessageKey(e));
+    }
   };
 
   const switchRow = (
@@ -328,6 +341,15 @@ export default function SettingsScreen() {
       <SectionHeader title={t('lock.section')} />
       <Card>
         {switchRow(t('lock.enable'), t('lock.enableHint'), appLock, (v) => void toggleAppLock(v))}
+        {/* Sans serveur configuré, aucun rapport ne pourrait partir : rien à proposer. */}
+        {accountsConfigured()
+          ? switchRow(
+              t('errorReports.enable'),
+              t('errorReports.enableHint'),
+              errorReports,
+              toggleErrorReports,
+            )
+          : null}
         <ListRow
           title={t('privacy.open')}
           subtitle={t('privacy.openHint')}

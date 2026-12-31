@@ -3,6 +3,7 @@ import {
   clearDatabase,
   deleteAllAttachments,
   deleteAllBackups,
+  setErrorReportsEnabled,
 } from '@/modules/platform';
 import type { Db } from '@/shared/db';
 import { logger } from '@/shared/logger';
@@ -17,4 +18,9 @@ export async function wipeAllData(db: Db): Promise<void> {
   await clearDatabase(db);
   deleteAllAttachments();
   deleteAllBackups();
+  try {
+    setErrorReportsEnabled(false);
+  } catch (e) {
+    logger.error(e, { where: 'wipe.errorReports' });
+  }
 }

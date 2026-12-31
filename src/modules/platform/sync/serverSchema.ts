@@ -162,6 +162,7 @@ export async function generateServerSql(db: Db): Promise<string> {
     `  with check (bucket_id = '${FILES_BUCKET}' and (storage.foldername(name))[1] = auth.uid()::text);`,
     '',
     FEEDBACK_SQL,
+    ERROR_REPORTS_SQL,
     '',
   );
   return out.join('\n');
@@ -385,6 +386,9 @@ begin
     v_id := gen_random_uuid();
   end if;
 
+  -- Conservation : 12 mois au plus (politique de confidentialité).
+  delete from feedback where created_at < now() - interval '12 months';
+
   v_key := coalesce(v_user::text, v_device);
   -- Deux envois simultanés du même expéditeur ne dépassent pas la limite.
   perform pg_advisory_xact_lock(hashtext('mysky_feedback:' || v_key));
@@ -414,3 +418,62 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 drop policy if exists "mysky feedback upload" on storage.objects;
 create policy "mysky feedback upload" on storage.objects for insert to authenticated
   with check (bucket_id = '${FEEDBACK_BUCKET}' and (storage.foldername(name))[1] = auth.uid()::text);`;
+
+/**
+ * Rapports d'erreur (activés par l'utilisateur) : HORS des tables synchronisées, sans lien au
+ * compte (aucun user_id). Écriture seule par `mysky_report_errors`, lecture dans le tableau de bord.
+ */
+const ERROR_REPORTS_SQL = `-- ─── Rapports d'erreur (facultatifs), hors synchronisation, sans lien au compte ───
+create table if not exists public.error_reports (
+  id uuid primary key,
+  ref text not null check (char_length(ref) between 8 and 64),
+  name text not null check (char_length(name) <= 60),
+  place text check (char_length(place) <= 60),
+  fatal boolean not null default false,
+  stack text not null default '' check (char_length(stack) <= 2500),
+  app_version text check (char_length(app_version) <= 40),
+  os text check (char_length(os) <= 60),
+  happened_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists error_reports_created_idx on public.error_reports (created_at);
+create index if not exists error_reports_ref_idx on public.error_reports (ref, created_at);
+alter table public.error_reports enable row level security;
+-- Aucune policy : personne ne lit ni n'écrit directement (hors service_role).
+revoke all on public.error_reports from public, anon, authenticated;
+
+-- 20 rapports par appel et 60 par jour et par téléphone au plus : le surplus est ignoré sans erreur
+-- (le téléphone n'insiste pas). Les rapports de plus de 90 jours sont effacés au passage.
+create or replace function public.mysky_report_errors(p jsonb) returns integer
+language plpgsql security definer set search_path = public as $$
+declare
+  v_ref text := p->>'ref';
+  v_room integer;
+  v_done integer := 0;
+  r jsonb;
+begin
+  if v_ref is null or char_length(v_ref) not between 8 and 64
+     or jsonb_typeof(p->'reports') is distinct from 'array' then
+    raise exception 'invalid reports' using errcode = '22023';
+  end if;
+  delete from error_reports where created_at < now() - interval '90 days';
+  perform pg_advisory_xact_lock(hashtext('mysky_errors:' || v_ref));
+  select 60 - count(*) into v_room from error_reports
+    where ref = v_ref and created_at > now() - interval '1 day';
+  for r in select value from jsonb_array_elements(p->'reports') limit 20 loop
+    exit when v_done >= v_room;
+    begin
+      insert into error_reports (id, ref, name, place, fatal, stack, app_version, os, happened_at)
+      values ((r->>'id')::uuid, v_ref, r->>'name', r->>'place',
+              coalesce((r->>'fatal')::boolean, false), coalesce(r->>'stack', ''),
+              left(r->>'app_version', 40), left(r->>'os', 60), (r->>'happened_at')::timestamptz)
+      on conflict (id) do nothing;
+      v_done := v_done + 1;
+    exception when others then
+      null; -- Un rapport mal formé est ignoré, les autres passent.
+    end;
+  end loop;
+  return v_done;
+end $$;
+revoke all on function public.mysky_report_errors(jsonb) from public, anon, authenticated;
+grant execute on function public.mysky_report_errors(jsonb) to anon, authenticated;`;

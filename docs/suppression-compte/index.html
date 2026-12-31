@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Supprimer mon compte MySky</title>
+<style>
+:root{--primary:#1F5FD6;--primary-soft:#E6EEFC;--bg:#F4F7FC;--surface:#FFFFFF;--border:#DCE2EC;--text:#14213D;--muted:#5A6478;--success:#0E7555;--success-soft:#E2F3EC;--mark:#FEF0E1;--mark-text:#B54708;
+--display:"Bricolage Grotesque",ui-rounded,"Segoe UI",system-ui,sans-serif;--body:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--primary:#7AA2FF;--primary-soft:#1E2F55;--bg:#0F1628;--surface:#182238;--border:#2A3550;--text:#EAF0FA;--muted:#A3AEC2;--success:#4CC79A;--success-soft:#17362C;--mark:#3A2A1C;--mark-text:#F5A25D}}
+:root[data-theme="dark"]{color-scheme:dark;--primary:#7AA2FF;--primary-soft:#1E2F55;--bg:#0F1628;--surface:#182238;--border:#2A3550;--text:#EAF0FA;--muted:#A3AEC2;--success:#4CC79A;--success-soft:#17362C;--mark:#3A2A1C;--mark-text:#F5A25D}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--text);font:15px/1.65 var(--body);padding:0 16px}
+.wrap{max-width:760px;margin:0 auto;padding-block:28px 64px;display:flex;flex-direction:column;gap:24px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{font:700 20px/1 var(--display);letter-spacing:-.3px;color:var(--text);display:flex;align-items:center;gap:10px}
+.brand .logo{width:28px;height:28px;border-radius:9px;background:var(--primary)}
+.lang{display:inline-flex;background:var(--border);border-radius:12px;padding:3px}
+.lang button{font:600 13px var(--body);border:0;background:transparent;color:var(--muted);padding:7px 14px;border-radius:9px;cursor:pointer;min-height:36px}
+.lang button[aria-pressed="true"]{background:var(--surface);color:var(--text)}
+.lang button:focus-visible,a:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.policy{display:flex;flex-direction:column;gap:24px}
+.eyebrow{margin:0;font:700 11px/1.4 var(--body);letter-spacing:.9px;text-transform:uppercase;color:var(--primary)}
+h1{margin:4px 0 0;font:700 clamp(30px,6vw,40px)/1.1 var(--display);letter-spacing:-.8px;text-wrap:balance}
+.date{margin:6px 0 0;color:var(--muted);font-size:13px}
+.intro{margin:14px 0 0;max-width:62ch}
+.promise{margin-top:18px;display:flex;gap:14px;align-items:flex-start;background:var(--success-soft);border-radius:18px;padding:16px 18px}
+.promise .dot{flex:none;width:12px;height:12px;border-radius:50%;background:var(--success);margin-top:7px}
+.promise strong{display:block;font:700 17px/1.35 var(--display);color:var(--text)}
+.promise span{color:var(--muted);font-size:14px}
+.toc{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:16px 18px}
+.toc ol{margin:8px 0 0;padding-left:22px;columns:2 240px;column-gap:28px}
+.toc li{break-inside:avoid;padding:2px 0}
+.toc a{color:var(--text);text-decoration:none;border-bottom:1px solid var(--border)}
+.toc a:hover{color:var(--primary);border-color:var(--primary)}
+.sections{display:flex;flex-direction:column;gap:6px}
+section{padding-block:18px;border-top:1px solid var(--border);scroll-margin-top:16px}
+h2{margin:0 0 8px;font:700 21px/1.25 var(--display);letter-spacing:-.3px;text-wrap:balance}
+section p{margin:0 0 10px;max-width:66ch}
+section ul{margin:0 0 10px;padding-left:20px;max-width:66ch;display:flex;flex-direction:column;gap:6px}
+section li::marker{color:var(--primary)}
+mark.fill{background:var(--mark);color:var(--mark-text);padding:1px 5px;border-radius:5px;font-weight:600}
+  .contact{margin:14px 0 0;font-size:14px;color:var(--muted)}
+.mail{font-weight:600;color:var(--text);user-select:all;overflow-wrap:anywhere}
+footer{color:var(--muted);font-size:13px;border-top:1px solid var(--border);padding-top:16px}
+.cta{display:inline-block;margin:4px 0 10px;background:var(--primary);color:var(--bg);font-weight:700;padding:12px 20px;border-radius:14px;text-decoration:none}
+section{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:18px 20px}
+section h2{margin:0 0 8px;font:700 20px/1.3 var(--display)}
+section ol{margin:0 0 10px;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+a{color:var(--primary)}
+</style>
+</head><body>
+<div class="wrap">
+<div class="bar"><div class="brand"><span class="logo" aria-hidden="true"></span>MySky</div>
+<div class="lang" role="group" aria-label="Langue / Language"><button type="button" id="btn-fr" aria-pressed="true">Français</button><button type="button" id="btn-en" aria-pressed="false">English</button></div></div>
+<article lang="fr" id="fr" class="policy">
+<header class="head"><h1>Supprimer mon compte MySky</h1><p class="intro">Application MySky, publiée par Sopgwi Kamga Yvan Armel. Tu peux demander la suppression ici, même si l’app n’est plus sur ton téléphone.</p></header>
+<section><h2>Demander la suppression par e-mail</h2><p>Écris <strong>depuis l’adresse e-mail de ton compte</strong>, pour que personne ne puisse le supprimer à ta place. Compte créé avec Apple et adresse masquée&nbsp;: indique-le dans le message.</p>
+<p><a class="cta" href="mailto:kamgayvanarmel@gmail.com?subject=Supprimer%20mon%20compte%20MySky&amp;body=Bonjour%2C%0A%0AJe%20demande%20la%20suppression%20de%20mon%20compte%20MySky%20et%20de%20toutes%20les%20donn%C3%A9es%20associ%C3%A9es.%0AAdresse%20e-mail%20du%20compte%20%3A%20%0A">Demander la suppression</a></p><p>Ou écris à <span class="mail">kamgayvanarmel@gmail.com</span> avec l’objet «&nbsp;Supprimer mon compte MySky&nbsp;». Nous répondons dans un délai d’un mois.</p></section>
+<section><h2>Ou tout de suite, dans l’app</h2><ol><li>Ouvre MySky et touche ta photo de profil.</li><li>Ouvre Compte et synchronisation.</li><li>Touche «&nbsp;Supprimer mon compte&nbsp;» et confirme.</li></ol></section>
+<section><h2>Ce qui est supprimé</h2><ul><li>Ton compte&nbsp;: adresse e-mail et connexion.</li><li>Toutes tes données synchronisées&nbsp;: cours, notes, tâches, examens, habitudes, humeur, poids, argent, planning et profil.</li><li>Tes fichiers&nbsp;: pièces jointes, photo de profil et captures jointes à tes retours.</li></ul><p>La suppression est définitive.</p></section>
+<section><h2>Ce qui est gardé</h2><ul><li>Les retours envoyés avec «&nbsp;Donner mon avis&nbsp;»&nbsp;: gardés sans lien avec ton compte jusqu’à leur traitement, 12 mois au plus. L’e-mail de contact que tu y as écrit reste&nbsp;; demande-nous de l’effacer si tu le souhaites.</li><li>Les rapports d’erreur, si tu les as activés&nbsp;: ils n’ont jamais été reliés à ton compte et sont effacés après 90 jours environ.</li></ul><p>Après une demande par e-mail, les données déjà présentes sur ton téléphone y restent&nbsp;: désinstalle l’app ou utilise Réglages › Supprimer toutes mes données.</p></section>
+<p><a href="../privacy/#fr">Politique de confidentialité</a></p>
+</article>
+<article lang="en" id="en" class="policy" hidden>
+<header class="head"><h1>Delete my MySky account</h1><p class="intro">MySky app, published by Sopgwi Kamga Yvan Armel. You can request deletion here, even if the app is no longer on your phone.</p></header>
+<section><h2>Request deletion by email</h2><p>Write <strong>from your account’s email address</strong>, so nobody else can delete it for you. If you signed up with Apple and a hidden address, say so in the message.</p>
+<p><a class="cta" href="mailto:kamgayvanarmel@gmail.com?subject=Delete%20my%20MySky%20account&amp;body=Hello%2C%0A%0APlease%20delete%20my%20MySky%20account%20and%20all%20the%20data%20linked%20to%20it.%0AAccount%20email%20address%3A%20%0A">Request deletion</a></p><p>Or write to <span class="mail">kamgayvanarmel@gmail.com</span> with the subject “Delete my MySky account”. We answer within one month.</p></section>
+<section><h2>Or right now, in the app</h2><ol><li>Open MySky and tap your profile photo.</li><li>Open Account and sync.</li><li>Tap “Delete my account” and confirm.</li></ol></section>
+<section><h2>What is deleted</h2><ul><li>Your account: email address and sign-in.</li><li>All your synced data: classes, notes, tasks, exams, habits, mood, weight, money, planning and profile.</li><li>Your files: attachments, profile photo and screenshots attached to your feedback.</li></ul><p>Deletion is permanent.</p></section>
+<section><h2>What is kept</h2><ul><li>Feedback sent with “Give feedback”: kept without any link to your account until it is handled, 12 months at most. The contact email you wrote in it stays; ask us to erase it if you wish.</li><li>Error reports, if you turned them on: they were never linked to your account and are erased after about 90 days.</li></ul><p>After an email request, data already on your phone stays there: uninstall the app or use Settings › Delete all my data.</p></section>
+<p><a href="../privacy/#en">Privacy policy</a></p>
+</article>
+<footer>MySky · Cameroun / Cameroon</footer>
+</div>
+<script>
+(function(){
+  var fr=document.getElementById('fr'),en=document.getElementById('en'),bf=document.getElementById('btn-fr'),be=document.getElementById('btn-en');
+  function set(l){fr.hidden=l!=='fr';en.hidden=l!=='en';bf.setAttribute('aria-pressed',String(l==='fr'));be.setAttribute('aria-pressed',String(l==='en'));document.documentElement.lang=l;try{localStorage.setItem('mysky-delete-lang',l)}catch(e){}}
+  bf.addEventListener('click',function(){set('fr')});be.addEventListener('click',function(){set('en')});
+  var start='fr';try{var s=localStorage.getItem('mysky-delete-lang');if(s==='en'||s==='fr')start=s;}catch(e){}
+  if(location.hash==='#en')start='en';if(location.hash==='#fr')start='fr';
+  set(start);
+})();
+</script>
+</body></html>

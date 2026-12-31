@@ -181,6 +181,24 @@ function sameValue(stored: unknown, next: SqlValue): boolean {
   return (stored ?? null) === next;
 }
 
+const LOCK_RETRIES_MS = [40, 80, 160, 320, 640];
+
+/**
+ * La synchronisation tient parfois la base un court instant : on réessaie au lieu d'annoncer un
+ * échec. Sans risque : la transaction refusée a été entièrement annulée.
+ */
+async function retryWhileLocked(run: () => Promise<void>): Promise<void> {
+  for (const delay of LOCK_RETRIES_MS) {
+    try {
+      return await run();
+    } catch (e) {
+      if (!(e instanceof Error) || !/database is locked/i.test(e.message)) throw e;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  return run();
+}
+
 /**
  * Regroupe plusieurs écritures dans une seule transaction : tout est enregistré, ou rien.
  * Les écrans concernés sont prévenus après l'enregistrement.
@@ -189,11 +207,13 @@ export async function write<T>(db: Db, work: (w: EntityWriter) => Promise<T>): P
   let result: T | undefined;
   let changed: Set<string> = new Set();
   try {
-    await db.withExclusiveTransactionAsync(async (txn) => {
-      const writer = new EntityWriter(txn);
-      result = await work(writer);
-      changed = writer.changed;
-    });
+    await retryWhileLocked(() =>
+      db.withExclusiveTransactionAsync(async (txn) => {
+        const writer = new EntityWriter(txn);
+        result = await work(writer);
+        changed = writer.changed;
+      }),
+    );
   } catch (error) {
     if (error instanceof AppError) throw error;
     throw new AppError('saveFailed', 'Échec de l’enregistrement', { cause: error });

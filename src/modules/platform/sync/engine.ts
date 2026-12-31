@@ -69,6 +69,8 @@ export type SyncReport = {
 export type SyncOptions = { pageSize?: number };
 
 const PUSH_BATCH = 100;
+/** Réponses appliquées par transaction : court, pour ne pas faire attendre une saisie. */
+const APPLY_BATCH = 20;
 export const PULL_PAGE = 500;
 const MAX_ROUNDS = 4;
 const LOCAL_ONLY = new Set(['sync_status']);
@@ -368,6 +370,51 @@ async function applyPushResult(
   }
 }
 
+const emptyOutcome = (): PushOutcome => ({
+  pushed: 0,
+  conflicts: 0,
+  rejected: 0,
+  retry: false,
+  changed: [],
+});
+
+/**
+ * Applique un petit lot de réponses dans une transaction : si l'app est fermée au milieu, la file
+ * reste entière et le lot est renvoyé (le serveur reconnaît les modifications déjà appliquées).
+ * Un élément impossible à appliquer (ex. son parent n'est pas encore reçu) est annulé seul : il
+ * reste dans la file pour la prochaine synchro, sans bloquer les autres ni la réception.
+ */
+async function applyPushResults(
+  db: Db,
+  groups: readonly Group[],
+  byId: ReadonlyMap<string, PushResult>,
+): Promise<PushOutcome> {
+  let total = emptyOutcome();
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    total = emptyOutcome();
+    for (const g of groups) {
+      const r = byId.get(g.mutation.mutation_id);
+      if (!r) continue;
+      const one = emptyOutcome();
+      await txn.execAsync('SAVEPOINT push_item');
+      try {
+        await applyPushResult(txn, g, r, one);
+      } catch (e) {
+        await txn.execAsync('ROLLBACK TO push_item; RELEASE push_item');
+        logger.error(e, { where: 'push.apply' });
+        continue;
+      }
+      await txn.execAsync('RELEASE push_item');
+      total.pushed += one.pushed;
+      total.conflicts += one.conflicts;
+      total.rejected += one.rejected;
+      total.retry ||= one.retry;
+      total.changed.push(...one.changed);
+    }
+  });
+  return total;
+}
+
 async function push(db: Db, remote: RemoteApi, report: SyncReport, changed: Set<string>) {
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const groups = await buildGroups(db);
@@ -377,26 +424,14 @@ async function push(db: Db, remote: RemoteApi, report: SyncReport, changed: Set<
       const batch = groups.slice(i, i + PUSH_BATCH);
       const results = await remote.push(batch.map((g) => g.mutation));
       const byId = new Map(results.map((r) => [r.mutation_id, r]));
-      const outcome: PushOutcome = {
-        pushed: 0,
-        conflicts: 0,
-        rejected: 0,
-        retry: false,
-        changed: [],
-      };
-      // Une transaction par lot : si l'app est fermée au milieu, la file reste entière et le lot
-      // est renvoyé (le serveur reconnaît les modifications déjà appliquées).
-      await db.withExclusiveTransactionAsync(async (txn) => {
-        for (const g of batch) {
-          const r = byId.get(g.mutation.mutation_id);
-          if (r) await applyPushResult(txn, g, r, outcome);
-        }
-      });
-      report.pushed += outcome.pushed;
-      report.conflicts += outcome.conflicts;
-      report.rejected += outcome.rejected;
-      for (const table of outcome.changed) changed.add(table);
-      retry ||= outcome.retry;
+      for (let j = 0; j < batch.length; j += APPLY_BATCH) {
+        const outcome = await applyPushResults(db, batch.slice(j, j + APPLY_BATCH), byId);
+        report.pushed += outcome.pushed;
+        report.conflicts += outcome.conflicts;
+        report.rejected += outcome.rejected;
+        for (const table of outcome.changed) changed.add(table);
+        retry ||= outcome.retry;
+      }
     }
     if (!retry) return;
   }

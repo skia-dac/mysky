@@ -65,6 +65,7 @@ jest.mock('@/modules/platform', () => {
   return {
     ...jest.requireActual('@/modules/platform'),
     BackupGate: () => null,
+    ErrorReportsGate: () => null,
     FeedbackGate: () => null,
     LockGate: () => null,
     NotificationsGate: () => null,
