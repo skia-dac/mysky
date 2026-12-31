@@ -22,6 +22,7 @@ const state = (patch: Partial<State>): State => ({
   mode: 'signedOut',
   lastSyncAt: null,
   pending: 0,
+  healthOnlyHere: 0,
   syncing: false,
   showReminder: false,
   saveNow: jest.fn(),
@@ -72,6 +73,12 @@ describe('Réglages › Mes données : carte de sauvegarde', () => {
       expect.objectContaining({ title: 'Sauvegardé' }),
       expect.objectContaining({ tone: 'success' }),
     );
+  });
+
+  it('humeur et poids sans accord : la carte dit qu’ils ne sont pas sauvegardés', async () => {
+    hook.mockReturnValue(state({ mode: 'account', healthOnlyHere: 3 }));
+    await render(<AccountBackupCard />);
+    expect(screen.getByText(i18n.t('accountBackup.healthNotSaved'))).toBeTruthy();
   });
 
   it('hors ligne : dit que la sauvegarde se fera à la connexion', async () => {

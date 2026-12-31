@@ -774,7 +774,7 @@ const cases: Case[] = [
     name: 'Inscription',
     load: () => require('@/app/auth/sign-up') as { default: ComponentType },
     auth: enabledOut,
-    expect: ['Créer mon compte', 'Confirmer le mot de passe', 'Au moins 8 caractères'],
+    expect: ['Créer mon compte', 'Confirmer le mot de passe', 'Au moins 10 caractères'],
   },
   {
     name: 'Mot de passe oublié',

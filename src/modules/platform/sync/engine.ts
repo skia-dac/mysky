@@ -3,6 +3,7 @@ import { newId, notifyChange, nowIso, SYNCED_TABLES, type Db, type SqlValue } fr
 import { logger } from '@/shared/logger';
 
 import { deleteLocalFile } from '../files/attachments';
+import { healthRemote, heldTables } from './healthSync';
 
 /** Colonnes qui désignent un fichier sur le téléphone : effacé quand la ligne arrive supprimée. */
 const FILE_COLUMNS: Partial<Record<string, string>> = {
@@ -650,9 +651,11 @@ async function pull(
 /** Une synchronisation complète : réparation des lignes bloquées, envoi, puis réception. */
 export async function syncOnce(
   db: Db,
-  remote: RemoteApi,
+  server: RemoteApi,
   options: SyncOptions = {},
 ): Promise<SyncReport> {
+  // Humeur et poids : seulement avec l'accord séparé (voir healthSync.ts).
+  const remote = await healthRemote(db, server);
   const report: SyncReport = { pushed: 0, pulled: 0, conflicts: 0, skipped: 0, rejected: 0 };
   const changed = new Set<string>();
   try {
@@ -668,11 +671,13 @@ export async function syncOnce(
   return report;
 }
 
-/** Nombre de modifications locales pas encore envoyées. */
+/** Nombre de modifications locales pas encore envoyées (sans celles retenues faute d'accord). */
 export async function pendingCount(db: Db): Promise<number> {
+  const held = await heldTables(db);
   const r = await db.getFirstAsync<{ n: number }>(
-    "SELECT COUNT(DISTINCT entity || '/' || entity_id) AS n FROM sync_outbox",
-    [],
+    `SELECT COUNT(DISTINCT entity || '/' || entity_id) AS n FROM sync_outbox
+      WHERE entity NOT IN (${held.map(() => '?').join(', ')})`,
+    [...held],
   );
   return r?.n ?? 0;
 }

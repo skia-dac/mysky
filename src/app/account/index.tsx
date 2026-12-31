@@ -5,9 +5,17 @@ import { ScrollView, View } from 'react-native';
 
 import { AccountsUnavailable } from '@/components/AccountsUnavailable';
 import { ConsentCard } from '@/components/ConsentCard';
+import { HealthSyncCard } from '@/components/HealthSyncCard';
+import { healthWarning } from '@/hooks/healthWarning';
 import { useErasePhone } from '@/hooks/useErasePhone';
 import { useLabels } from '@/hooks/useLabels';
-import { accountMessageKey, getAccountOwner, getLastSyncAt, useAuth } from '@/modules/identity';
+import {
+  accountMessageKey,
+  getAccountOwner,
+  getLastSyncAt,
+  signOutOthers,
+  useAuth,
+} from '@/modules/identity';
 import {
   conflictCount,
   getSyncStatus,
@@ -25,6 +33,7 @@ import {
   Card,
   ChoiceSheet,
   Chip,
+  confirmAction,
   confirmDestructive,
   IconBadge,
   ListRow,
@@ -174,7 +183,7 @@ export default function AccountScreen() {
                 void guard(async () => {
                   const ok = await confirmDestructive(
                     t('account.otherConfirmTitle'),
-                    t('account.otherConfirmMessage'),
+                    t('account.otherConfirmMessage') + (await healthWarning(db, t)),
                     t('account.otherConfirm'),
                   );
                   if (ok) await replaceLocalDataWithAccount(db, userId);
@@ -224,6 +233,7 @@ export default function AccountScreen() {
               </AppText>
             </View>
           </Card>
+          <HealthSyncCard userId={userId} />
         </>
       )}
 
@@ -233,6 +243,23 @@ export default function AccountScreen() {
           title={t('auth.changePassword')}
           leading={<IconBadge icon="key" />}
           onPress={() => router.push('/auth/reset')}
+        />
+        <ListRow
+          title={t('account.signOutOthers')}
+          subtitle={t('account.signOutOthersHint')}
+          leading={<IconBadge icon="smartphone" />}
+          onPress={() =>
+            void guard(async () => {
+              const ok = await confirmAction(
+                t('account.signOutOthersTitle'),
+                t('account.signOutOthersMessage'),
+                t('account.signOutOthersConfirm'),
+              );
+              if (!ok) return;
+              await signOutOthers();
+              showToast(t('account.signOutOthersDone'), { tone: 'success' });
+            })
+          }
         />
         <ListRow
           title={t('privacy.open')}

@@ -1038,11 +1038,17 @@
     "signedIn": "Signed in",
     "security": "Security",
     "signOut": "Sign out",
+    "signOutOthers": "Sign out other devices",
+    "signOutOthersHint": "If you lost or lent a phone",
+    "signOutOthersTitle": "Sign out other devices?",
+    "signOutOthersMessage": "They will lose access to your account within about an hour. Data already on those devices is not erased. This phone stays signed in.",
+    "signOutOthersConfirm": "Sign out",
+    "signOutOthersDone": "Other devices signed out",
     "signOutHint": "Your data stays on your account. What should happen to this phone’s copy?",
     "signOutKeep": "Keep my data on this phone",
     "signOutKeepHint": "You keep using them offline",
     "signOutErase": "Erase this phone",
-    "signOutEraseHint": "For a borrowed or shared phone. Your data stays on your account.",
+    "signOutEraseHint": "For a borrowed or shared phone. What is on your account stays there.",
     "delete": "Delete my account",
     "deleteTitle": "Delete your account?",
     "deleteMessage": "Your account, all your data on the server (including attached files) and this phone’s data will be deleted.",
@@ -1062,6 +1068,8 @@
     "unsyncedRetry": "Try sending again",
     "unsyncedErase": "Erase anyway",
     "unsyncedBlocked": "Some changes have not been sent yet: this phone was not erased.",
+    "healthOnlyHere_one": "Warning: {{count}} mood or weight entry exists only on this phone. It will be lost.",
+    "healthOnlyHere_other": "Warning: {{count}} mood or weight entries exist only on this phone. They will be lost.",
     "signedOutKept": "Signed out",
     "signedOutKeptDetail": "Your data stays on this phone.",
     "otherConfirmTitle": "Erase the other account’s data?",
@@ -1077,7 +1085,7 @@
     "email": "Email address",
     "password": "Password",
     "confirm": "Confirm password",
-    "passwordRules": "At least {{min}} characters, with a letter and a digit",
+    "passwordRules": "At least {{min}} characters. The easy way: 3 or 4 words in a row.",
     "forgot": "Forgot your password?",
     "noAccount": "No account yet? Create one",
     "haveAccount": "Already have an account? Sign in",
@@ -1094,18 +1102,21 @@
     "finishing": "Signing you in…",
     "newPasswordTitle": "New password",
     "newPassword": "New password",
+    "currentPassword": "Current password",
     "savePassword": "Save password",
     "passwordSavedTitle": "Password changed",
-    "passwordSaved": "Your new password is saved.",
+    "passwordSaved": "Your new password is saved. Your other devices will be signed out within about an hour; data already on them is not erased.",
+    "passwordSavedOthersLeft": "Your new password is saved, but your other devices may still be signed in. Use “Sign out other devices” in Account and sync.",
     "changePassword": "Change password",
     "error": {
       "invalidCredentials": "Wrong email or password.",
       "emailNotConfirmed": "First confirm your address with the link sent by email.",
       "emailTaken": "An account already exists with this address. Sign in.",
       "emailInvalid": "This email address is not valid.",
-      "passwordShort": "The password must be at least 8 characters.",
-      "passwordWeak": "The password must contain at least one letter and one digit.",
+      "passwordShort": "The password must be at least 10 characters.",
+      "passwordWeak": "This password is too easy to guess. Try 3 or 4 words in a row.",
       "passwordMismatch": "The two passwords do not match.",
+      "currentPasswordWrong": "Your current password is wrong.",
       "samePassword": "Choose a password different from the old one.",
       "tooMany": "Too many attempts. Try again in a few minutes.",
       "linkExpired": "This link has expired or was already used. Ask for a new one.",
@@ -1133,7 +1144,7 @@
   },
   "privacy": {
     "title": "Privacy policy",
-    "updated": "Last updated: 31 December 2026",
+    "updated": "Last updated: 1 January 2027",
     "intro": "This policy explains which data MySky uses, where it is kept and what you can do with it. It applies to the MySky app on iPhone and Android.",
     "toFill": "[to be completed]",
     "open": "Privacy policy",
@@ -1144,11 +1155,11 @@
     },
     "summary": {
       "title": "In short",
-      "body": "• Without an account, your data stays only on your phone: we receive none of it, unless you send feedback or turn on error reports.\n• An account is optional. If you create one, your data is also copied to the MySky server so it syncs between your devices.\n• No ads, no analytics, no tracking.\n• Nothing is sold or shared for commercial purposes.\n• You can delete everything at any time from the app, account included."
+      "body": "• Without an account, your data stays only on your phone: we receive none of it, unless you send feedback or turn on error reports.\n• An account is optional. If you create one, your data is also copied to the MySky server so it syncs between your devices.\n• Your mood and weight stay on your phone, even with an account, unless you separately agree to copy them.\n• No ads, no analytics, no tracking.\n• Nothing is sold or shared for commercial purposes.\n• You can delete everything at any time from the app, account included."
     },
     "data": {
       "title": "The data you enter",
-      "body": "You choose what you enter in MySky:\n\n• your profile: first name, last name, photo, school, field, level and year (all optional);\n• your subjects, timetables, classes, holidays and days off;\n• your class notes and their attachments (photos, documents);\n• your homework, tasks, exams, grades and events;\n• your study and revision sessions, your habits, with the reasons you note when a habit is not done (optional), and your mood and energy journal (optional);\n• your sport tracking, if you turn it on for a habit: the duration of your sessions, your weight and your progress photos (optional). These photos stay only on your phone: they are never sent to the server, even with an account;\n• your money, if you use the Money tab: the expenses and income you note (amount, category, date, note), your fixed costs, tontines, savings goals and loans (with the person’s name you give). MySky is not connected to any bank or Mobile Money account: you enter everything yourself;\n• your settings. With an account, the currency, budget, spaces, A / B weeks, reminders and home layout follow you; language, appearance and app lock stay specific to each phone.\n\nThis data is stored on your phone, in the app’s private space, which other apps cannot access. If you have an account, it is also copied to the server (see “Account and sync”). It is only used to make MySky work: show your day, your calendar, your reminders, your statistics, and find them on your devices."
+      "body": "You choose what you enter in MySky:\n\n• your profile: first name, last name, photo, school, field, level and year (all optional);\n• your subjects, timetables, classes, holidays and days off;\n• your class notes and their attachments (photos, documents);\n• your homework, tasks, exams, grades and events;\n• your study and revision sessions, your habits, with the reasons you note when a habit is not done (optional), and your mood and energy journal (optional);\n• your sport tracking, if you turn it on for a habit: the duration of your sessions, your weight and your progress photos (optional). These photos stay only on your phone: they are never sent to the server, even with an account;\n• your money, if you use the Money tab: the expenses and income you note (amount, category, date, note), your fixed costs, tontines, savings goals and loans (with the person’s name you give). MySky is not connected to any bank or Mobile Money account: you enter everything yourself;\n• your settings. With an account, the currency, budget, spaces, A / B weeks, reminders and home layout follow you; language, appearance and app lock stay specific to each phone.\n\nThis data is stored on your phone, in the app’s private space, which other apps cannot access. If you have an account, it is also copied to the server, except mood and weight without your separate consent (see “Account and sync”). It is only used to make MySky work: show your day, your calendar, your reminders, your statistics, and find them on your devices."
     },
     "permissions": {
       "title": "Phone permissions",
@@ -1156,7 +1167,7 @@
     },
     "leaves": {
       "title": "What can leave your phone",
-      "body": "Nothing leaves your phone unless you do it:\n\n• Account: if you sign in, your data is synced with the MySky server (see below).\n• Give feedback: only what you choose to send (see “Give feedback”).\n• Error reports: only if you turn them on (see “Error reports”).\n• Sharing: when you share a backup, a note as PDF or your calendar (.ics), you choose the recipient (email, messaging, Files…). That service then applies its own rules. A backup contains all your data in plain form: only send it somewhere you trust.\n• Phone backup: on iPhone, if iCloud backup is on, Apple may include MySky’s data in your device backup, linked to your Apple account. On Android, automatic backup is turned off for MySky."
+      "body": "Nothing leaves your phone unless you do it:\n\n• Account: if you sign in, your data is synced with the MySky server, except mood and weight without your separate consent (see below).\n• Give feedback: only what you choose to send (see “Give feedback”).\n• Error reports: only if you turn them on (see “Error reports”).\n• Sharing: when you share a backup, a note as PDF or your calendar (.ics), you choose the recipient (email, messaging, Files…). That service then applies its own rules. A backup contains all your data in plain form: only send it somewhere you trust.\n• Phone backup: on iPhone, if iCloud backup is on, Apple may include MySky’s data in your device backup, linked to your Apple account. On Android, automatic backup is turned off for MySky."
     },
     "visible": {
       "title": "Widgets, notifications and lock screen",
@@ -1172,7 +1183,7 @@
     },
     "minors": {
       "title": "Minors",
-      "body": "Pupils under 18 can use MySky without an account: the data then stays on the phone.\n\nTo create an account when under 18, a parent or legal guardian must agree. The app asks before anything is sent: the parent writes their name and agrees on the phone. Without this, no data is sent.\n\nWe keep with the account: the age group (18 or over, or under), the parent’s name for a minor, and the date of consent. We ask for no date of birth and no identity document.\n\nA parent can withdraw consent at any time: by deleting the account in the app, or by writing to us at {{email}}."
+      "body": "Pupils under 18 can use MySky without an account: the data then stays on the phone.\n\nTo create an account when under 18, a parent or legal guardian must agree. The app asks before anything is sent: the parent writes their name and agrees on the phone. Without this, no data is sent. Mood and weight also need the parent’s separate consent; without it, they stay on the phone.\n\nWe keep with the account: the age group (18 or over, or under), the parent’s name for a minor, the date of consent and the choice for mood and weight. We ask for no date of birth and no identity document.\n\nA parent can withdraw consent at any time: by deleting the account in the app, or by writing to us at {{email}}."
     },
     "rights": {
       "title": "Your rights",
@@ -1180,7 +1191,7 @@
     },
     "account": {
       "title": "Account and sync",
-      "body": "An account is optional. You can create it with your email address and a password, or with Apple or Google.\n\n• Account data: your email address, your first and last name if you give them, and, with Apple or Google, the identifier that service sends us. Apple and Google receive none of your MySky data.\n• Age and consent: the age group, the date of your consent and, for a minor, the parent’s name (see “Minors”).\n• Synced data: everything you enter in the app (see “The data you enter”), including your attachments and profile photo.\n• Why: only to sign you in and let you find your data on your devices. Legal basis: your consent, given when you create the account, which you can withdraw by deleting the account.\n• Where: with our host Supabase, in the {{region}} region. Data may therefore be hosted outside Cameroon; Law No. 2024/017 regulates this type of transfer.\n• Who can access it: only you, from the app. The host acts on our behalf and does not use your data for itself. We only access it when needed to answer your request or a legal obligation.\n• Signing out: you choose to keep or erase the phone’s copy; the data stays on your account."
+      "body": "An account is optional. You can create it with your email address and a password, or with Apple or Google.\n\n• Account data: your email address, your first and last name if you give them, and, with Apple or Google, the identifier that service sends us. Apple and Google receive none of your MySky data.\n• Age and consent: the age group, the date of your consent, your choice for mood and weight and, for a minor, the parent’s name (see “Minors”).\n• Synced data: everything you enter in the app (see “The data you enter”), including your attachments and profile photo, except mood, energy and weight (next point) and progress photos.\n• Mood, energy and weight, with the notes that go with them: copied to the account only if you agree separately. This is off by default and you can change your mind at any time in Account and sync. If you withdraw this consent, these values are erased from the server and stay on your phones. Without this consent, they are lost if you lose or erase your phone.\n• Why: only to sign you in and let you find your data on your devices. Legal basis: your consent, given when you create the account, which you can withdraw by deleting the account.\n• Where: with our host Supabase, in the {{region}} region. Data may therefore be hosted outside Cameroon; Law No. 2024/017 regulates this type of transfer.\n• Who can access it: only you, from the app. The host acts on our behalf and does not use your data for itself. We only access it when needed to answer your request or a legal obligation.\n• Signing out: you choose to keep or erase the phone’s copy; the data stays on your account."
     },
     "feedback": {
       "title": "Give feedback",
@@ -1906,7 +1917,7 @@
     "takePhoto": "Take a photo",
     "choosePhoto": "Gallery",
     "removePhoto": "Remove photo",
-    "privacy": "Your photo stays on this phone: it is never uploaded, even with an account. Your weight is synced if you have an account.",
+    "privacy": "Your photo stays on this phone: it is never uploaded, even with an account. So do your weight and note, unless you agree to copy them to your account.",
     "weight": "Weight (kg)",
     "weightPlaceholder": "E.g. 72.5",
     "date": "Date",
@@ -2133,6 +2144,7 @@
     "phoneOnlyMessage": "Without an account, your data is only on this phone. If you lose it, change it or uninstall MySky, you won't be able to get it back.",
     "unavailable": "Accounts aren't available in this version of MySky yet: for now, your data can't be saved anywhere else.",
     "savedTitle": "Your data is saved to your account",
+    "healthNotSaved": "Except your mood and weight: they stay only on this phone. You can change this choice in Account and sync.",
     "last": "Last saved: {{date}}",
     "never": "Not saved to your account yet",
     "saving": "Saving…",
@@ -2153,17 +2165,33 @@
     "enable": "Send error reports",
     "enableHint": "Helps fix crashes. Never your notes, amounts or name."
   },
+  "healthSync": {
+    "label": "Also copy my mood and weight",
+    "hintOff": "No: mood, energy and weight stay only on this phone.",
+    "hintOn": "Yes: mood, energy and weight are copied to your account.",
+    "removing": "No. They will be erased from the server at the next sync.",
+    "onTitle": "Copy your mood and weight?",
+    "onMessage": "Your mood, energy, weight and their notes will be copied to the MySky server, so you find them on your devices. You can change your mind at any time.",
+    "onMessageMinor": "Hand your phone to your parent or legal guardian: it is their decision. Mood, energy, weight and their notes will be copied to the MySky server. This can be changed at any time.",
+    "onConfirm": "I agree",
+    "onConfirmMinor": "I am the parent, I agree",
+    "offTitle": "Stop copying mood and weight?",
+    "offMessage": "They will be erased from the server but stay on your phones. If you lose or erase your phone, you will not be able to get them back.",
+    "offConfirm": "Erase from the server"
+  },
   "consent": {
     "title": "Before your data is backed up",
-    "intro": "Your account keeps a copy of your data on the MySky server, including money, mood and weight if you record them. We need your consent.",
+    "intro": "Your account keeps a copy of your data on the MySky server, including money if you record it. We need your consent.",
     "age": "Your age",
     "adult": "18 or over",
     "minor": "Under 18",
     "ageRequired": "Choose your age group.",
     "guardianIntro": "Hand your phone to your parent or legal guardian: they must fill in the rest.",
     "guardianName": "Name of the parent or legal guardian",
-    "guardianAgrees": "I am their parent or legal guardian. I was able to read the privacy policy and I agree that MySky keeps their data on their account.",
+    "guardianAgrees": "I am their parent or legal guardian. I was able to read the privacy policy and I agree that MySky keeps their data on their account. Their mood and weight are only copied there if I also tick the next box.",
     "guardianRequired": "A parent or legal guardian must agree.",
+    "health": "Optional: also copy mood, energy and weight to the account",
+    "healthHint": "Without this, they stay only on this phone. You can change this at any time in Account.",
     "accept": "Agree and continue",
     "decline": "Decline and sign out"
   }

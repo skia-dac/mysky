@@ -13,7 +13,8 @@ type Props = {
 
 /**
  * Âge (18 ans ou plus, ou moins) et, pour un mineur, l'accord de son parent ou responsable légal,
- * donné sur ce téléphone. Rien n'est coché d'avance.
+ * donné sur ce téléphone. L'humeur et le poids ont leur propre case, facultative. Rien n'est coché
+ * d'avance.
  */
 export function ConsentFields({ value, onChange, errors }: Props) {
   const { t } = useTranslation();
@@ -55,6 +56,21 @@ export function ConsentFields({ value, onChange, errors }: Props) {
               {t(errors.guardianAgrees)}
             </AppText>
           ) : null}
+        </View>
+      ) : null}
+      {value.ageGroup ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+          <Checkbox
+            checked={value.healthSync === true}
+            accessibilityLabel={t('consent.health')}
+            onToggle={() => onChange({ healthSync: !value.healthSync })}
+          />
+          <View style={{ flex: 1, gap: spacing.xxs }}>
+            <AppText>{t('consent.health')}</AppText>
+            <AppText variant="caption" color="muted">
+              {t('consent.healthHint')}
+            </AppText>
+          </View>
         </View>
       ) : null}
     </View>

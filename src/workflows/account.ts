@@ -5,10 +5,17 @@ import {
   getProfile,
   saveProfile,
   setAccountOwner,
+  setHealthSync,
   setOnboardingDone,
   signOut,
 } from '@/modules/identity';
-import { conflictCount, pendingCount, runSync } from '@/modules/platform';
+import {
+  applyHealthChoice,
+  conflictCount,
+  healthRemovalPending,
+  pendingCount,
+  runSync,
+} from '@/modules/platform';
 import type { Db } from '@/shared/db';
 import { logger } from '@/shared/logger';
 
@@ -79,6 +86,24 @@ export async function pushBeforeErase(
     logger.error(e, { where: 'pushBeforeErase' });
   }
   return unsyncedCount(db);
+}
+
+/**
+ * Donne ou retire l'accord séparé pour l'humeur et le poids. On synchronise d'abord : en cas de
+ * retrait, ce qui n'est que sur le compte arrive sur ce téléphone avant d'être vidé du serveur.
+ */
+export async function changeHealthSync(
+  db: Db,
+  userId: string,
+  on: boolean,
+  sync: (db: Db, userId: string) => Promise<unknown> = runSync,
+): Promise<void> {
+  await sync(db, userId);
+  await setHealthSync(on);
+  await applyHealthChoice(db, on);
+  await sync(db, userId);
+  // `runSync` a pu rendre un passage commencé avant le changement : un second finit le travail.
+  if (!on && (await healthRemovalPending(db))) await sync(db, userId);
 }
 
 /**

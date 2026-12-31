@@ -25,6 +25,7 @@ const query = () => {
 jest.mock('@/modules/identity', () => ({
   ...jest.requireActual('@/modules/identity'),
   getSupabase: () => ({
+    auth: { getUser: async () => ({ data: { user: { user_metadata: {} } }, error: null }) },
     rpc: async () => answer(),
     from: () => query(),
     storage: { from: () => ({}) },

@@ -121,6 +121,11 @@ export function AccountBackupCard() {
               {t('sync.pending', { count: backup.pending })}
             </AppText>
           ) : null}
+          {backup.healthOnlyHere > 0 ? (
+            <AppText variant="caption" color="warning">
+              {t('accountBackup.healthNotSaved')}
+            </AppText>
+          ) : null}
           <AppText variant="caption" color="muted">
             {t('accountBackup.filesHint')}
           </AppText>

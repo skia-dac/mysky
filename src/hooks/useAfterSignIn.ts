@@ -6,6 +6,8 @@ import { useDb } from '@/shared/db';
 import { confirmDestructive } from '@/shared/ui';
 import { claimLocalData, replaceLocalDataWithAccount } from '@/workflows';
 
+import { healthWarning } from './healthWarning';
+
 /**
  * Après une connexion réussie : relie les données du téléphone au compte.
  * Si le téléphone contient les données d'un AUTRE compte, on demande avant de les effacer.
@@ -25,7 +27,7 @@ export function useAfterSignIn() {
     if ((await claimLocalData(db, userId)) === 'otherAccount') {
       const ok = await confirmDestructive(
         t('account.otherConfirmTitle'),
-        t('account.otherConfirmMessage'),
+        t('account.otherConfirmMessage') + (await healthWarning(db, t)),
         t('account.otherConfirm'),
       );
       if (!ok) {

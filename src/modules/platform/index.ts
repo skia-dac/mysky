@@ -86,6 +86,12 @@ export type {
   SyncedTable,
   SyncReport,
 } from './sync/engine';
+export {
+  applyHealthChoice,
+  healthOnlyHereCount,
+  healthRemovalPending,
+  isHealthSyncOn,
+} from './sync/healthSync';
 export { PULL_MARGIN_MS, withMargin } from './sync/remote';
 export { cancelSyncRetry, pendingRetryDelay, runSync } from './sync/runner';
 export {

@@ -103,6 +103,16 @@ Même compte sur A et B, tous deux connectés à Internet sauf mention contraire
       → « Données d'un autre compte » : rien n'est mélangé ; Réglages › Mes données dit que rien
       n'est envoyé.
 
+- [ ] **Humeur et poids** : « Copier aussi mon humeur et mon poids » éteint sur A et B, noter une
+      humeur et un poids sur A. → Rien n'arrive sur B. L'allumer. → Ils arrivent sur B. L'éteindre
+      sur A. → `mood_logs` et `weight_kg` sont vides dans Supabase, A et B gardent les leurs.
+- [ ] **Autres appareils** : sur A, Compte › « Déconnecter les autres appareils ». → B est
+      déconnecté au plus tard une heure après et garde ses données.
+- [ ] **Mot de passe** : le changer depuis le Compte (l'ancien est demandé), puis par « Mot de passe
+      oublié » (il ne l'est pas).
+- [ ] **Sélecteur d'apps**, verrou activé, sur un iPhone et un Android, aussi avec un menu ouvert.
+      → L'aperçu montre un cadenas, pas le contenu (Android : au mieux).
+
 ## 7. Rappels et notifications
 
 - [ ] **Permission** [Go] : créer une tâche avec un rappel. → Explication « Recevoir tes rappels ? »

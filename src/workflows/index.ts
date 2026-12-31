@@ -4,6 +4,7 @@ export { countResults, emptyResults, MIN_QUERY_LENGTH, searchAll } from './searc
 export type { SearchResults } from './search';
 export { wipeAllData } from './wipeAllData';
 export {
+  changeHealthSync,
   claimLocalData,
   deleteAccountEverywhere,
   fillProfileFromSignUp,

@@ -12,11 +12,10 @@ describe('limites de saisie', () => {
     expect(checkInput('', fieldLimits.email)).toBeNull();
   });
 
-  it('un mot de passe nouveau exige 8 caractères, une lettre et un chiffre', () => {
+  it('un mot de passe nouveau exige 10 caractères, sans type de caractère imposé', () => {
     expect(limitInput('x'.repeat(80), fieldLimits.newPassword)).toHaveLength(72);
-    expect(checkInput('court1', fieldLimits.newPassword)).toBe('auth.error.passwordShort');
-    expect(checkInput('sanschiffre', fieldLimits.newPassword)).toBe('auth.error.passwordWeak');
-    expect(checkInput('mysky2026', fieldLimits.newPassword)).toBeNull();
+    expect(checkInput('neufcarac', fieldLimits.newPassword)).toBe('auth.error.passwordShort');
+    expect(checkInput('sans chiffre', fieldLimits.newPassword)).toBeNull();
     expect(checkInput('ancien', fieldLimits.password)).toBeNull();
   });
 

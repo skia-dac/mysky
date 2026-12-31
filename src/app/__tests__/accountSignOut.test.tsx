@@ -4,6 +4,7 @@ import { Alert, type AlertButton } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { saveMoodLog } from '@/modules/productivity';
 import type { Db } from '@/shared/db';
 import { i18n } from '@/shared/i18n';
 import { CHOICE_IOS_FALLBACK_MS } from '@/shared/ui/ChoiceSheet';
@@ -15,7 +16,7 @@ let mockDb: Db & { close(): void };
 const mockAuth = {
   enabled: true,
   loading: false,
-  session: null,
+  session: { user: { user_metadata: { age_group: 'adult' } } },
   userId: 'user-1',
   consented: true,
   email: 'a@b.c',
@@ -24,6 +25,7 @@ let mockLeft: number[] = [];
 const mockPush = jest.fn(async () => mockLeft.shift() ?? 0);
 const mockSignOutFromPhone = jest.fn(async () => undefined);
 const mockToast = jest.fn();
+const mockHealth = jest.fn(async () => undefined);
 
 jest.mock('expo-sqlite', () => ({ useSQLiteContext: () => mockDb }));
 jest.mock('expo-router', () => {
@@ -44,6 +46,7 @@ jest.mock('@/workflows', () => ({
   ...jest.requireActual('@/workflows'),
   pushBeforeErase: (...args: unknown[]) => mockPush(...(args as [])),
   signOutFromPhone: (...args: unknown[]) => mockSignOutFromPhone(...(args as [])),
+  changeHealthSync: (...args: unknown[]) => mockHealth(...(args as [])),
 }));
 jest.mock('@/shared/ui', () => ({
   ...jest.requireActual('@/shared/ui'),
@@ -58,7 +61,7 @@ beforeAll(async () => {
 afterAll(() => mockDb.close());
 beforeEach(() => {
   mockLeft = [];
-  [mockPush, mockSignOutFromPhone, mockToast].forEach((m) => m.mockClear());
+  [mockPush, mockSignOutFromPhone, mockToast, mockHealth].forEach((m) => m.mockClear());
   jest.mocked(router.replace).mockClear();
 });
 afterEach(() => jest.restoreAllMocks());
@@ -124,5 +127,44 @@ describe('Compte › Se déconnecter', () => {
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(mockSignOutFromPhone).toHaveBeenCalledWith(mockDb, false, { discardUnsynced: false });
     expect(router.replace).toHaveBeenCalledWith('/onboarding');
+  });
+
+  it('« Effacer ce téléphone » : prévient que l’humeur sans accord n’existe qu’ici', async () => {
+    await saveMoodLog(mockDb, { date: '2026-09-23', mood: 4, energy: 4 });
+    const shown = answer([t('common.cancel')]);
+    await openSignOut();
+    await fireEvent.press(screen.getByText(t('account.signOutErase')));
+    await act(async () => {
+      jest.advanceTimersByTime(CHOICE_IOS_FALLBACK_MS);
+    });
+    await flush();
+    expect(shown[0]?.message).toContain(t('account.healthOnlyHere', { count: 1 }));
+    expect(mockSignOutFromPhone).not.toHaveBeenCalled();
+  });
+});
+
+describe('Compte › copier l’humeur et le poids', () => {
+  const toggle = async () => {
+    await fireEvent(screen.getByLabelText(t('healthSync.label')), 'valueChange', true);
+    await flush();
+  };
+
+  it('éteint ; allumé seulement après une question à part', async () => {
+    answer([t('common.cancel'), t('healthSync.onConfirm')]);
+    await openSignOut();
+    expect(screen.getByLabelText(t('healthSync.label')).props.value).toBe(false);
+    await toggle();
+    expect(mockHealth).not.toHaveBeenCalled();
+    await toggle();
+    expect(mockHealth).toHaveBeenCalledWith(mockDb, 'user-1', true);
+  });
+
+  it('mineur : la question s’adresse au parent', async () => {
+    mockAuth.session.user.user_metadata.age_group = 'minor';
+    const shown = answer([t('healthSync.onConfirmMinor')]);
+    await openSignOut();
+    await toggle();
+    expect(shown[0]?.message).toBe(t('healthSync.onMessageMinor'));
+    expect(mockHealth).toHaveBeenCalledTimes(1);
   });
 });

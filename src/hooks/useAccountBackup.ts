@@ -5,6 +5,7 @@ import {
   COUNTED_TABLES,
   countUserItems,
   getAccountReminderSnoozedAt,
+  healthOnlyHereCount,
   pendingCount,
   setAccountReminderSnoozedAt,
   shouldShowAccountReminder,
@@ -45,6 +46,7 @@ type Info = {
   owner: string | null;
   lastSyncAt: string | null;
   pending: number;
+  healthOnlyHere: number;
   items: number;
   snoozedAt: string | null;
 };
@@ -54,6 +56,7 @@ async function readInfo(db: Db): Promise<Info> {
     owner: await getAccountOwner(db),
     lastSyncAt: await getLastSyncAt(db),
     pending: await pendingCount(db),
+    healthOnlyHere: await healthOnlyHereCount(db),
     items: await countUserItems(db),
     snoozedAt: await getAccountReminderSnoozedAt(db),
   };
@@ -90,6 +93,8 @@ export function useAccountBackup() {
     mode,
     lastSyncAt: data?.lastSyncAt ?? null,
     pending: data?.pending ?? 0,
+    /** Humeur et poids sans accord : pas sauvegardés sur le compte. */
+    healthOnlyHere: data?.healthOnlyHere ?? 0,
     syncing: sync.state === 'syncing',
     showReminder:
       !!data &&
