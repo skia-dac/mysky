@@ -2,10 +2,10 @@ import { router } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { signOut, useAuth } from '@/modules/identity';
+import { getAccountOwner, signOut, useAuth } from '@/modules/identity';
 import { useDb } from '@/shared/db';
 import { confirmDestructive, confirmDestructiveOrRetry } from '@/shared/ui';
-import { pushBeforeErase, signOutFromPhone, wipeAllData } from '@/workflows';
+import { pushBeforeErase, signOutFromPhone, unsyncedCount, wipeAllData } from '@/workflows';
 
 /**
  * Effacer ce téléphone, mêmes étapes et mêmes textes partout (Réglages › « Supprimer toutes mes
@@ -32,6 +32,8 @@ export function useErasePhone() {
       t(userId ? 'account.eraseConfirm' : 'data.wipeConfirm'),
     );
     if (!ok) return false;
+    // Données d'un compte dont la session a expiré : on ne peut pas envoyer, mais on prévient.
+    const owner = userId ? null : await getAccountOwner(db);
     if (userId) {
       let discardUnsynced = false;
       for (;;) {
@@ -52,6 +54,16 @@ export function useErasePhone() {
       // Refuse encore d'effacer des modifications non envoyées sans « Effacer quand même ».
       await signOutFromPhone(db, false, { discardUnsynced });
     } else {
+      const left = owner ? await unsyncedCount(db) : 0;
+      if (
+        left > 0 &&
+        !(await confirmDestructive(
+          t('account.unsyncedTitle'),
+          t('account.unsyncedMessage', { count: left }),
+          t('account.unsyncedErase'),
+        ))
+      )
+        return false;
       await wipeAllData(db);
       // Des données peuvent rester sur un compte : on se déconnecte pour ne pas les recevoir de
       // nouveau (sans condition : une session peut exister sans que l'état d'auth soit renseigné).

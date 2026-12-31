@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
-import { getSupabase, signOut } from '@/modules/identity';
+import { getSupabase, hasConsent, signOut } from '@/modules/identity';
 import { useDb } from '@/shared/db';
 import { confirmDestructive } from '@/shared/ui';
 import { claimLocalData, replaceLocalDataWithAccount } from '@/workflows';
@@ -17,6 +17,11 @@ export function useAfterSignIn() {
     const { data } = (await getSupabase()?.auth.getSession()) ?? { data: { session: null } };
     const userId = data.session?.user.id;
     if (!userId) return;
+    if (!hasConsent(data.session?.user.user_metadata)) {
+      // La page Compte demande l'accord avant de relier quoi que ce soit.
+      router.dismissTo('/account');
+      return;
+    }
     if ((await claimLocalData(db, userId)) === 'otherAccount') {
       const ok = await confirmDestructive(
         t('account.otherConfirmTitle'),

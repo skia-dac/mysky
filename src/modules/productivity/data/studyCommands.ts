@@ -3,6 +3,8 @@ import { nowIso, write, type Db, type EntityWriter } from '@/shared/db';
 import { enumOr, parseInput } from '@/shared/validation';
 
 import {
+  effectiveEnd,
+  plannedEnd,
   studyKinds,
   studySessionInputSchema,
   type StudySession,
@@ -35,11 +37,8 @@ export const toStudySession = (r: StudySessionRow): StudySession => ({
 export async function startStudySession(db: Db, input: StudySessionInput): Promise<string> {
   const v = parseInput(studySessionInputSchema, input);
   return write(db, async (w) => {
-    const open = await w.db.getAllAsync<{ id: string }>(
-      `SELECT id FROM study_sessions WHERE ${ALIVE} AND ended_at IS NULL`,
-      [],
-    );
-    for (const o of open) await w.update('study_sessions', o.id, { ended_at: nowIso() });
+    for (const row of await openRows(w))
+      await finish(w, row, effectiveEnd(toStudySession(row), new Date()).toISOString());
     return w.insert('study_sessions', {
       subject_id: v.subjectId,
       started_at: v.startedAt,
@@ -50,10 +49,42 @@ export async function startStudySession(db: Db, input: StudySessionInput): Promi
   });
 }
 
-/** Termine la session (arrêt manuel ou fin du minuteur). `endedAt` ≤ fin prévue. */
 /** Minutes de travail minimum pour qu'une session coche l'habitude « Réviser ». */
 export const STUDY_HABIT_MIN_MINUTES = 5;
 
+const openRows = (w: EntityWriter) =>
+  w.db.getAllAsync<StudySessionRow>(
+    `SELECT * FROM study_sessions WHERE ${ALIVE} AND ended_at IS NULL`,
+    [],
+  );
+
+/** Clôt une session et coche ce qui en dépend (habitude « Réviser », révision prévue). */
+async function finish(w: EntityWriter, row: StudySessionRow, endedAt: string): Promise<void> {
+  await w.update('study_sessions', row.id, { ended_at: endedAt });
+  if (row.kind !== 'focus') return;
+  const minutes = (new Date(endedAt).getTime() - new Date(row.started_at).getTime()) / 60_000;
+  if (minutes >= STUDY_HABIT_MIN_MINUTES) {
+    // Le jour où elle a commencé, comme dans les statistiques (session qui passe minuit).
+    await markStudyHabits(w, row.started_at);
+    await markRevisionDoneForSession(w, row.id);
+  }
+}
+
+/**
+ * Sessions dont l'heure prévue est passée pendant que l'app était fermée : closes à cette heure.
+ * Retourne leur nombre.
+ */
+export async function closeExpiredStudySessions(db: Db, now = new Date()): Promise<number> {
+  const active = await getActiveStudySession(db);
+  if (!active || plannedEnd(active) > now) return 0;
+  return write(db, async (w) => {
+    const rows = (await openRows(w)).filter((r) => plannedEnd(toStudySession(r)) <= now);
+    for (const r of rows) await finish(w, r, plannedEnd(toStudySession(r)).toISOString());
+    return rows.length;
+  });
+}
+
+/** Termine la session (arrêt manuel ou fin du minuteur). `endedAt` ≤ fin prévue. */
 export async function endStudySession(db: Db, id: string, endedAt = nowIso()): Promise<void> {
   await write(db, async (w) => {
     const row = await w.db.getFirstAsync<StudySessionRow>(
@@ -62,13 +93,7 @@ export async function endStudySession(db: Db, id: string, endedAt = nowIso()): P
     );
     // Idempotente : une session déjà terminée garde sa fin (double appel minuteur + bouton).
     if (!row || row.ended_at !== null) return;
-    await w.update('study_sessions', id, { ended_at: endedAt });
-    if (row.kind !== 'focus') return;
-    const minutes = (new Date(endedAt).getTime() - new Date(row.started_at).getTime()) / 60_000;
-    if (minutes >= STUDY_HABIT_MIN_MINUTES) {
-      await markStudyHabits(w, endedAt);
-      await markRevisionDoneForSession(w, id);
-    }
+    await finish(w, row, endedAt);
   });
 }
 

@@ -12,6 +12,7 @@ type ProfileRow = {
   field: string | null;
   level: string | null;
   academic_year: string | null;
+  preferences: string | null;
 };
 
 const toProfile = (r: ProfileRow): Profile => ({
@@ -47,6 +48,7 @@ const MERGEABLE = [
   'field',
   'level',
   'academic_year',
+  'preferences',
 ] as const;
 
 /**

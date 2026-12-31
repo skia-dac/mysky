@@ -7,7 +7,7 @@ import { BarChart } from '@/components/BarChart';
 import { CategoryBadge } from '@/components/money/CategoryBadge';
 import { useMoneyLabels } from '@/components/money/useMoneyLabels';
 import { useLabels } from '@/hooks/useLabels';
-import { formatMoney } from '@/modules/finance';
+import { amountInput, formatMoney } from '@/modules/finance';
 import { useMoneyData, type MoneyInsight } from '@/projections';
 import { formatShortDate, formatPercent } from '@/shared/format';
 import { subjectColors, useTheme } from '@/shared/theme';
@@ -214,7 +214,7 @@ export default function MoneyReportScreen() {
                         params: {
                           name: i.note,
                           category: i.categoryId,
-                          amount: String(i.averageMinor),
+                          amount: amountInput(i.averageMinor, cur),
                         },
                       })
                     }

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
 
 import { AccountsUnavailable } from '@/components/AccountsUnavailable';
+import { ConsentCard } from '@/components/ConsentCard';
 import { useErasePhone } from '@/hooks/useErasePhone';
 import { useLabels } from '@/hooks/useLabels';
 import { accountMessageKey, getAccountOwner, getLastSyncAt, useAuth } from '@/modules/identity';
@@ -45,7 +46,7 @@ export default function AccountScreen() {
   const labels = useLabels();
   const db = useDb();
   const { spacing } = useTheme();
-  const { enabled, loading, userId, email } = useAuth();
+  const { enabled, loading, userId, email, consented } = useAuth();
   const sync = useSyncStatus();
   const [sheet, setSheet] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -98,6 +99,15 @@ export default function AccountScreen() {
       showError(after.lastError ?? 'sync.error');
     }
   };
+
+  if (userId && !consented) {
+    return (
+      <ScrollView contentContainerStyle={{ padding: spacing.xl, gap: spacing.lg }}>
+        <Stack.Screen options={{ title: t('account.title') }} />
+        <ConsentCard />
+      </ScrollView>
+    );
+  }
 
   if (!userId) {
     return (

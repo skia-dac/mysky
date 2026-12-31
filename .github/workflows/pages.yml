@@ -1,0 +1,42 @@
+name: Pages publiques
+
+# Met en ligne SEULEMENT la politique de confidentialité et la page de suppression du compte
+# (jamais le reste de docs/ : audits, plans). À activer une fois : Settings › Pages › Source :
+# « GitHub Actions ». Refuse de publier tant que la région du serveur est vide.
+on:
+  push:
+    branches: [main]
+    paths: ['docs/privacy/**', 'docs/suppression-compte/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Politique à jour et complète (région du serveur remplie)
+        run: node scripts/build-privacy.mjs --check --release
+      - name: Seulement les deux pages
+        run: |
+          mkdir _site
+          cp -r docs/privacy docs/suppression-compte _site/
+          cp docs/privacy/index.html _site/index.html
+          sed -i 's#href="../#href="#g' _site/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4

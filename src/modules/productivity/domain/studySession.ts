@@ -37,9 +37,15 @@ export function remainingSeconds(s: StudySession, now: Date): number {
   return Math.max(0, Math.round((plannedEnd(s).getTime() - now.getTime()) / 1000));
 }
 
-/** Minutes réellement passées (session terminée : jusqu'à sa fin ; en cours : jusqu'à maintenant). */
+/** Fin réelle : celle notée, sinon maintenant, sans jamais dépasser la fin prévue (app fermée). */
+export function effectiveEnd(s: StudySession, now: Date): Date {
+  if (s.endedAt) return new Date(s.endedAt);
+  return new Date(Math.min(now.getTime(), plannedEnd(s).getTime()));
+}
+
+/** Minutes réellement passées (session en cours : jusqu'à maintenant, au plus la durée prévue). */
 export function elapsedMinutes(s: StudySession, now: Date): number {
-  const end = s.endedAt ? new Date(s.endedAt) : now;
+  const end = effectiveEnd(s, now);
   return Math.max(0, (end.getTime() - new Date(s.startedAt).getTime()) / 60_000);
 }
 

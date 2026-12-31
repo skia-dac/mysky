@@ -7,6 +7,18 @@ import { secureSessionStorage } from './secureStorage';
 
 let client: SupabaseClient | null = null;
 
+/** Clé de la session dans le trousseau (celle que supabase-js utilise par défaut). */
+const storageKey = () => `sb-${new URL(env.supabaseUrl!).hostname.split('.')[0]}-auth-token`;
+
+/**
+ * Efface la session de ce téléphone sans passer par le réseau. À utiliser quand la déconnexion
+ * normale échoue (hors ligne avec un jeton expiré) : supabase-js garderait alors la session.
+ */
+export async function forgetLocalSession(): Promise<void> {
+  if (!accountsConfigured()) return;
+  await secureSessionStorage.removeItem(storageKey());
+}
+
 /**
  * Client Supabase, créé seulement si le projet est configuré (URL + clé publique).
  * Sans configuration, l'app fonctionne entièrement sans compte.
@@ -17,6 +29,7 @@ export function getSupabase(): SupabaseClient | null {
   client = createClient(env.supabaseUrl!, env.supabaseAnonKey!, {
     auth: {
       storage: secureSessionStorage,
+      storageKey: storageKey(),
       autoRefreshToken: true,
       persistSession: true,
       detectSessionInUrl: false,

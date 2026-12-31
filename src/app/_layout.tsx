@@ -22,6 +22,7 @@ import { AccountGate } from '@/components/AccountGate';
 import { ConflictsGate } from '@/components/ConflictsGate';
 import { goBack } from '@/components/navigation';
 import { MoneyGate } from '@/components/MoneyGate';
+import { StudyGate } from '@/components/StudyGate';
 import { AppearanceProvider, AuthProvider, LanguageGate, SpacesProvider } from '@/modules/identity';
 import {
   BackupGate,
@@ -76,6 +77,7 @@ export default function RootLayout() {
               <FeedbackGate />
               <ErrorReportsGate />
               <MoneyGate />
+              <StudyGate />
               <AppearanceProvider>
                 <SpacesProvider>
                   {/* Dans les deux providers : les widgets suivent les espaces actifs (pas d'argent

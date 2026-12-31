@@ -20,6 +20,8 @@ export type SyncConflict = {
   rejection: RejectionKind | null;
   createdAt: string;
   local: Record<string, SqlValue>;
+  /** Vrai si ce téléphone a gagné : `local` est alors la version de l'AUTRE appareil, mise de côté. */
+  keptLocal: boolean;
   /** Version du serveur qui a gagné ; null pour un refus (le serveur n'a rien gardé). */
   server: Record<string, SqlValue> | null;
 };
@@ -175,6 +177,7 @@ export async function listConflicts(db: Db): Promise<SyncConflict[]> {
       rejection: reason === null ? null : rejectionKindOf(reason),
       createdAt: r.created_at,
       local,
+      keptLocal: server?._kept === 'local',
       server,
     };
   });

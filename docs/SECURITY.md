@@ -130,6 +130,12 @@ La CI GitHub (`.github/workflows/ci.yml`) relance tout à chaque push et pull re
 - **Serveur** : `public.error_reports`, sans `user_id`, RLS sans aucune policy, écriture seule par `mysky_report_errors` (20 par envoi, 60 par jour et par identifiant aléatoire, effacés après 90 jours, au prochain envoi). Limite connue : l'identifiant peut être changé, comme `device_ref` (§4l).
 - **Limite** : seules les erreurs JavaScript sont vues. Plantages natifs : Android vitals et Xcode Organizer (`docs/CHECKLIST-LANCEMENT.md`).
 
+## 4n. Âge et accord
+
+- Aucun compte ne synchronise sans accord enregistré (`user_metadata` : version, date, tranche d'âge, nom du parent pour un mineur). Règle unique : `hasConsent()` ; appliquée par `AccountGate`, `useAfterSignIn` et l'inscription.
+- Google / Apple : le compte existe avant la question ; la page Compte la pose et rien n'est envoyé avant la réponse.
+- Limite connue : c'est une déclaration, pas une vérification d'identité.
+
 ## 5. Erreurs
 
 - L'utilisateur ne voit jamais un message technique (« Error 500 »). `userMessageKey()` transforme toute erreur en message clair et traduit.

@@ -4,8 +4,9 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { i18n } from '@/shared/i18n';
 import { showToast } from '@/shared/ui';
 
+import { hasConsent } from '../domain/consent';
 import { getSupabase } from './client';
-import { takeExplicitSignOut } from './service';
+import { onSignedOut, takeExplicitSignOut } from './service';
 
 export type AuthState = {
   /** Comptes disponibles dans cette version (projet Supabase configuré). */
@@ -14,6 +15,8 @@ export type AuthState = {
   session: Session | null;
   userId: string | null;
   email: string | null;
+  /** L'accord (et celui d'un parent pour un mineur) est enregistré : la synchronisation est permise. */
+  consented: boolean;
 };
 
 const AuthContext = createContext<AuthState>({
@@ -22,6 +25,7 @@ const AuthContext = createContext<AuthState>({
   session: null,
   userId: null,
   email: null,
+  consented: false,
 });
 
 /** Suit la session de connexion (restaurée au lancement, rafraîchie, déconnectée). */
@@ -51,8 +55,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(next);
       setLoading(false);
     });
+    const offSignedOut = onSignedOut(() => setSession(null));
     return () => {
       active = false;
+      offSignedOut();
       data.subscription.unsubscribe();
     };
   }, [client]);
@@ -64,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       userId: session?.user.id ?? null,
       email: session?.user.email ?? null,
+      consented: hasConsent(session?.user.user_metadata),
     }),
     [client, loading, session],
   );

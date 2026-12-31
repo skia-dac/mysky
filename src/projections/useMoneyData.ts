@@ -1,7 +1,9 @@
 import {
   balanceBefore,
+  DUE_MATCH_DAYS,
   getMoneyPrefs,
   listCategories,
+  listDuePayments,
   listGoals,
   listLinkedTransactions,
   listLoans,
@@ -11,7 +13,7 @@ import {
   shiftPeriod,
   type MoneyPrefs,
 } from '@/modules/finance';
-import { toIsoDate } from '@/shared/dates';
+import { addDaysIso, toIsoDate } from '@/shared/dates';
 import { useSharedLiveQuery, type Db } from '@/shared/db';
 
 import { LATE_PERIODS, moneyOverview, type MoneyInput, type MoneyOverview } from './money';
@@ -64,21 +66,27 @@ export async function loadMoney(
   // Les périodes précédentes servent aux tendances et aux échéances restées impayées (en retard).
   let earliest = range;
   for (let i = 0; i < LATE_PERIODS; i++) earliest = shiftPeriod(earliest, prefs.period, -1);
-  const [transactions, balance, recurring, goals, loans, linked, categories] = await Promise.all([
-    listTransactions(db, { from: earliest.from, to: range.to }),
-    balanceBefore(db, range.from, prefs.currency),
-    listRecurring(db),
-    listGoals(db),
-    listLoans(db),
-    listLinkedTransactions(db),
-    listCategories(db),
-  ]);
+  const [transactions, balance, recurring, goals, loans, linked, categories, duePayments] =
+    await Promise.all([
+      listTransactions(db, { from: earliest.from, to: range.to }),
+      balanceBefore(db, range.from, prefs.currency),
+      listRecurring(db),
+      listGoals(db),
+      listLoans(db),
+      listLinkedTransactions(db),
+      listCategories(db),
+      listDuePayments(db, {
+        from: addDaysIso(earliest.from, -DUE_MATCH_DAYS),
+        to: addDaysIso(range.to, DUE_MATCH_DAYS),
+      }),
+    ]);
   const input: MoneyInput = {
     today,
     currency: prefs.currency,
     period: prefs.period,
     range,
     transactions,
+    duePayments,
     balanceBeforeRange: balance,
     recurring,
     goals,

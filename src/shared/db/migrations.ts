@@ -594,4 +594,12 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX idx_assignments_repeat_parent ON assignments (repeat_parent_id);
     `,
   },
+  {
+    version: 21,
+    name: 'synchro par champ (valeurs de départ gardées) et réglages rattachés au profil',
+    sql: `
+      ALTER TABLE sync_outbox ADD COLUMN base_payload TEXT;
+      ALTER TABLE profiles ADD COLUMN preferences TEXT;
+    `,
+  },
 ];

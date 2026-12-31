@@ -290,6 +290,7 @@ const signedIn = {
   loading: false,
   session: { user: { id: 'user-1', email: 'awa@example.com' } },
   userId: 'user-1',
+  consented: true,
   email: 'awa@example.com',
 };
 

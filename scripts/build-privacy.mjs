@@ -108,5 +108,9 @@ if (process.argv.includes('--check')) {
   for (const [p, text] of Object.entries(outputs)) writeFileSync(new URL(p, root), text);
 }
 if (!values.region) {
+  if (process.argv.includes('--release')) {
+    console.error('Région du serveur vide : remplis serverRegion dans src/shared/legal.ts.');
+    process.exit(1);
+  }
   console.warn('Attention : région du serveur vide (src/shared/legal.ts, serverRegion).');
 }

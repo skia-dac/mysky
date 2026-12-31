@@ -27,7 +27,7 @@ jest.mock('@/modules/academic', () => {
 });
 jest.mock('@/modules/finance', () => {
   const actual = jest.requireActual<typeof import('@/modules/finance')>('@/modules/finance');
-  return { ...actual, listTransactions: jest.fn(actual.listTransactions) };
+  return { ...actual, listDuePayments: jest.fn(actual.listDuePayments) };
 });
 
 const productivity = jest.requireMock<Record<string, jest.Mock>>('@/modules/productivity');
@@ -45,7 +45,7 @@ const counts = () => ({
   habits: productivity.listHabits!.mock.calls.length,
   slots: productivity.listSlots!.mock.calls.length,
   courses: academic.listCourseSeries!.mock.calls.length,
-  money: finance.listTransactions!.mock.calls.length,
+  money: finance.listDuePayments!.mock.calls.length,
 });
 
 beforeEach(async () => {

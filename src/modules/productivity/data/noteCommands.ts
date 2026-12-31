@@ -1,4 +1,5 @@
 import { write, type Db, type EntityWriter } from '@/shared/db';
+import { fieldLimits } from '@/shared/fieldLimits';
 import { parseInput } from '@/shared/validation';
 
 import { AppError } from '@/shared/errors';
@@ -35,10 +36,54 @@ export async function updateNote(db: Db, id: string, input: NoteInput) {
 }
 
 /** Enregistrement rapide du contenu seul (sauvegarde automatique pendant la frappe). */
-export async function saveNoteContent(db: Db, id: string, title: string, content: string) {
+export type NoteText = { title: string; content: string };
+
+/**
+ * `base` : la version que l'écran avait lue. Si la note a changé depuis (autre téléphone), cette
+ * autre version est gardée dans une copie avant d'enregistrer : rien n'est écrasé en silence.
+ * Retourne `true` si une copie a été créée.
+ */
+export async function saveNoteContent(
+  db: Db,
+  id: string,
+  title: string,
+  content: string,
+  base?: NoteText,
+  copySuffix = '',
+): Promise<boolean> {
   // Mêmes limites qu'à la création (titre 120, contenu 100 000).
   const v = parseInput(noteInputSchema.pick({ title: true, content: true }), { title, content });
-  return write(db, (w) => w.update('notes', id, { title: v.title ?? '', content: v.content }));
+  return write(db, async (w) => {
+    const next = { title: v.title ?? '', content: v.content };
+    const copied = base ? await keepOtherVersion(w, id, base, next, copySuffix) : false;
+    await w.update('notes', id, next);
+    return copied;
+  });
+}
+
+async function keepOtherVersion(
+  w: EntityWriter,
+  id: string,
+  base: NoteText,
+  next: NoteText,
+  suffix: string,
+): Promise<boolean> {
+  const row = await w.db.getFirstAsync<
+    NoteText & { subject_id: string | null; category_id: string | null }
+  >(
+    'SELECT title, content, subject_id, category_id FROM notes WHERE id = ? AND deleted_at IS NULL',
+    [id],
+  );
+  if (!row) return false;
+  const same = (a: NoteText, b: NoteText) => a.title === b.title && a.content === b.content;
+  if (same(row, base) || same(row, next)) return false;
+  await w.insert('notes', {
+    title: `${row.title.slice(0, fieldLimits.title120.max - suffix.length)}${suffix}`,
+    content: row.content,
+    subject_id: row.subject_id,
+    category_id: row.category_id,
+  });
+  return true;
 }
 
 export async function setNoteFavorite(db: Db, id: string, isFavorite: boolean) {

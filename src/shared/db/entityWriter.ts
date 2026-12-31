@@ -77,9 +77,8 @@ export class EntityWriter {
     this.db = txn;
   }
 
-  async insert(table: EntityTable, values: Values): Promise<string> {
+  async insert(table: EntityTable, values: Values, id = newId()): Promise<string> {
     const columns = assertSafeColumns(values);
-    const id = newId();
     const now = nowIso();
     const allColumns = ['id', 'created_at', 'updated_at', 'sync_status', ...columns];
     const params: SqlValue[] = [
@@ -112,7 +111,8 @@ export class EntityWriter {
   async update(table: EntityTable, id: string, values: Values): Promise<void> {
     const columns = assertSafeColumns(values);
     const current = await this.current(table, id, columns);
-    if (columns.every((c) => sameValue(current.values[c], values[c] ?? null))) return;
+    const changed = columns.filter((c) => !sameValue(current.values[c], values[c] ?? null));
+    if (changed.length === 0) return;
     const now = nowIso();
     const status = current.sync_status === 'pending_create' ? 'pending_create' : 'pending_update';
     const sets = [...columns.map((c) => `${c} = ?`), 'updated_at = ?', 'sync_status = ?'];
@@ -122,7 +122,46 @@ export class EntityWriter {
       status,
       id,
     ]);
-    await this.enqueue(table, id, 'update', { ...values, updated_at: now }, current.version);
+    // Seuls les champs vraiment modifiés partent, avec leur valeur d'avant : si un autre téléphone a
+    // changé d'autres champs du même élément, les deux modifications sont gardées.
+    const pick = (from: Record<string, unknown>) =>
+      Object.fromEntries(changed.map((c) => [c, (from[c] ?? null) as SqlValue]));
+    await this.enqueue(
+      table,
+      id,
+      'update',
+      { ...pick(values), updated_at: now },
+      current.version,
+      pick(current.values),
+    );
+  }
+
+  /**
+   * Insère une ligne dont l'id est calculé (même id sur chaque téléphone pour le même fait, ex. le
+   * tour de tontine d'une date) : deux appareils hors ligne créent UNE ligne, pas deux. Une ligne
+   * vivante est laissée telle quelle ; une ligne supprimée revient avec les nouvelles valeurs.
+   */
+  async insertOnce(table: EntityTable, id: string, values: Values): Promise<string> {
+    const row = await this.txn.getFirstAsync<SyncState & { deleted_at: string | null }>(
+      `SELECT version, sync_status, deleted_at FROM ${table} WHERE id = ?`,
+      [id],
+    );
+    if (!row) return this.insert(table, values, id);
+    if (row.deleted_at === null) return id;
+    const columns = assertSafeColumns(values);
+    const now = nowIso();
+    await this.txn.runAsync(
+      `UPDATE ${table} SET ${[...columns.map((c) => `${c} = ?`), 'deleted_at = NULL', 'updated_at = ?', "sync_status = 'pending_update'"].join(', ')} WHERE id = ?`,
+      [...columns.map((c) => values[c] ?? null), now, id],
+    );
+    await this.enqueue(
+      table,
+      id,
+      'update',
+      { ...values, deleted_at: null, updated_at: now },
+      row.version,
+    );
+    return id;
   }
 
   /** Suppression « logique » : la ligne reste, marquée supprimée, pour être synchronisée. */
@@ -163,11 +202,22 @@ export class EntityWriter {
     operation: 'create' | 'update' | 'delete',
     payload: Values,
     baseVersion: number | null,
+    base: Values | null = null,
   ): Promise<void> {
+    const row: Values = {
+      mutation_id: newId(),
+      entity: table,
+      entity_id: id,
+      operation,
+      payload: JSON.stringify(payload),
+      base_version: baseVersion,
+      created_at: nowIso(),
+      ...(base ? { base_payload: JSON.stringify(base) } : {}),
+    };
+    const names = Object.keys(row);
     await this.txn.runAsync(
-      `INSERT INTO sync_outbox (mutation_id, entity, entity_id, operation, payload, base_version, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [newId(), table, id, operation, JSON.stringify(payload), baseVersion, nowIso()],
+      `INSERT INTO sync_outbox (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`,
+      names.map((n) => row[n] ?? null),
     );
     this.changed.add(table);
   }

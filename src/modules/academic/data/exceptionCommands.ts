@@ -38,6 +38,11 @@ async function loadSeries(w: EntityWriter, seriesId: string) {
   return toCourseSeries(row);
 }
 
+/** La série a pu être coupée entre-temps (autre écran, autre appareil) : `date` n'en fait plus partie. */
+function assertInSeries(series: { validUntil: IsoDate }, date: IsoDate) {
+  if (date > series.validUntil) throw new AppError('notFound');
+}
+
 /** Marque UNE séance comme annulée : elle reste visible, barrée (§29). Tout ajustement antérieur est effacé. */
 export async function cancelOccurrence(db: Db, seriesId: string, date: IsoDate) {
   return write(db, (w) =>
@@ -113,6 +118,7 @@ export async function splitSeriesIn(
 ): Promise<string> {
   const values = courseValues({ ...input, startDate: date });
   const current = await loadSeries(w, seriesId);
+  assertInSeries(current, date);
   if (date <= current.validFrom) {
     // Rien avant cette date : c'est toute la série qui change.
     await w.update('course_series', seriesId, values);
@@ -143,6 +149,7 @@ export async function endSeriesBeforeIn(
   date: IsoDate,
 ): Promise<boolean> {
   const current = await loadSeries(w, seriesId);
+  assertInSeries(current, date);
   if (date <= current.validFrom) {
     await removeCourse(w, seriesId);
     return true;

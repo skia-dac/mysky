@@ -35,6 +35,7 @@ type HabitRow = {
   auto_study: number;
   tracks_body?: number;
   position: number;
+  created_at: string;
 };
 
 type HabitLogRow = {
@@ -72,6 +73,7 @@ const toHabit = (r: HabitRow): Habit => ({
   // Aussi dérivé de l'icône : la mise à jour de la migration 15 n'est pas passée par le serveur.
   tracksBody: r.tracks_body === 1 || r.icon === 'activity',
   position: r.position,
+  createdOn: toIsoDate(new Date(r.created_at)),
 });
 
 const toLog = (r: HabitLogRow): HabitLog => ({
@@ -288,8 +290,8 @@ export async function setHabitMissed(
  * (celles avec `auto_study`) pour ce jour, si elles ne le sont pas déjà.
  * À appeler DANS la transaction de fin de session.
  */
-export async function markStudyHabits(w: EntityWriter, endedAt: string): Promise<void> {
-  const date = toIsoDate(new Date(endedAt));
+export async function markStudyHabits(w: EntityWriter, startedAt: string): Promise<void> {
+  const date = toIsoDate(new Date(startedAt));
   const habits = await w.db.getAllAsync<{ id: string; target: number }>(
     `SELECT id, target FROM habits WHERE ${ALIVE} AND auto_study = 1`,
     [],

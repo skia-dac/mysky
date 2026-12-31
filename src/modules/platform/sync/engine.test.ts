@@ -113,7 +113,10 @@ describe('synchronisation', () => {
     await updateSubject(a, id, { ...subject, name: 'Version A' });
 
     const ra = await syncOnce(a, server.remote());
-    expect(ra.conflicts).toBe(0);
+    // La version de B, écrasée, est gardée de côté : rien n'est perdu en silence.
+    expect(ra.conflicts).toBe(1);
+    const [c] = await listConflicts(a);
+    expect(c).toMatchObject({ keptLocal: true, local: { name: 'Version B' } });
     expect(server.rows('subjects')[0]).toMatchObject({ name: 'Version A', version: 3 });
     await syncOnce(b, server.remote());
     expect((await listSubjects(b)).map((s) => s.name)).toEqual(['Version A']);

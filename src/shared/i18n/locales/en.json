@@ -246,7 +246,10 @@
     "removeAttachmentTitle": "Remove “{{name}}”?",
     "removeAttachmentMessage": "The file will be removed from the note and erased from this phone.",
     "saveFailedDetail": "Open it again to check your text.",
-    "attachmentCannotOpenDetail": "No app on this phone can read it."
+    "attachmentCannotOpenDetail": "No app on this phone can read it.",
+    "otherVersionSuffix": " (other version)",
+    "otherVersionKept": "Note changed elsewhere",
+    "otherVersionKeptDetail": "The other version is kept in a copy."
   },
   "editor": {
     "heading": "Heading",
@@ -378,7 +381,8 @@
     "noExams": "No exams in this session.",
     "noRevisions": "No revision planned.",
     "addExam": "Add an exam",
-    "addRevision": "Add a revision session"
+    "addRevision": "Add a revision session",
+    "datesHint": "Classes that start or end with this timetable will follow its new dates."
   },
   "courses": {
     "new": "New class",
@@ -1144,7 +1148,7 @@
     },
     "data": {
       "title": "The data you enter",
-      "body": "You choose what you enter in MySky:\n\n• your profile: first name, last name, photo, school, field, level and year (all optional);\n• your subjects, timetables, classes, holidays and days off;\n• your class notes and their attachments (photos, documents);\n• your homework, tasks, exams, grades and events;\n• your study and revision sessions, your habits, with the reasons you note when a habit is not done (optional), and your mood and energy journal (optional);\n• your sport tracking, if you turn it on for a habit: the duration of your sessions, your weight and your progress photos (optional). These photos stay only on your phone: they are never sent to the server, even with an account;\n• your money, if you use the Money tab: the expenses and income you note (amount, category, date, note), your fixed costs, tontines, savings goals and loans (with the person’s name you give). MySky is not connected to any bank or Mobile Money account: you enter everything yourself;\n• your settings.\n\nThis data is stored on your phone, in the app’s private space, which other apps cannot access. If you have an account, it is also copied to the server (see “Account and sync”). It is only used to make MySky work: show your day, your calendar, your reminders, your statistics, and find them on your devices."
+      "body": "You choose what you enter in MySky:\n\n• your profile: first name, last name, photo, school, field, level and year (all optional);\n• your subjects, timetables, classes, holidays and days off;\n• your class notes and their attachments (photos, documents);\n• your homework, tasks, exams, grades and events;\n• your study and revision sessions, your habits, with the reasons you note when a habit is not done (optional), and your mood and energy journal (optional);\n• your sport tracking, if you turn it on for a habit: the duration of your sessions, your weight and your progress photos (optional). These photos stay only on your phone: they are never sent to the server, even with an account;\n• your money, if you use the Money tab: the expenses and income you note (amount, category, date, note), your fixed costs, tontines, savings goals and loans (with the person’s name you give). MySky is not connected to any bank or Mobile Money account: you enter everything yourself;\n• your settings. With an account, the currency, budget, spaces, A / B weeks, reminders and home layout follow you; language, appearance and app lock stay specific to each phone.\n\nThis data is stored on your phone, in the app’s private space, which other apps cannot access. If you have an account, it is also copied to the server (see “Account and sync”). It is only used to make MySky work: show your day, your calendar, your reminders, your statistics, and find them on your devices."
     },
     "permissions": {
       "title": "Phone permissions",
@@ -1168,7 +1172,7 @@
     },
     "minors": {
       "title": "Minors",
-      "body": "MySky can be used by pupils under the age of majority, with or without an account. If you are a minor, ask your parents or legal guardian before creating an account, and talk to them about your use of MySky."
+      "body": "Pupils under 18 can use MySky without an account: the data then stays on the phone.\n\nTo create an account when under 18, a parent or legal guardian must agree. The app asks before anything is sent: the parent writes their name and agrees on the phone. Without this, no data is sent.\n\nWe keep with the account: the age group (18 or over, or under), the parent’s name for a minor, and the date of consent. We ask for no date of birth and no identity document.\n\nA parent can withdraw consent at any time: by deleting the account in the app, or by writing to us at {{email}}."
     },
     "rights": {
       "title": "Your rights",
@@ -1176,7 +1180,7 @@
     },
     "account": {
       "title": "Account and sync",
-      "body": "An account is optional. You can create it with your email address and a password, or with Apple or Google.\n\n• Account data: your email address, your first and last name if you give them, and, with Apple or Google, the identifier that service sends us. Apple and Google receive none of your MySky data.\n• Synced data: everything you enter in the app (see “The data you enter”), including your attachments and profile photo.\n• Why: only to sign you in and let you find your data on your devices. Legal basis: your consent, given when you create the account, which you can withdraw by deleting the account.\n• Where: with our host Supabase, in the {{region}} region. Data may therefore be hosted outside Cameroon; Law No. 2024/017 regulates this type of transfer.\n• Who can access it: only you, from the app. The host acts on our behalf and does not use your data for itself. We only access it when needed to answer your request or a legal obligation.\n• Signing out: you choose to keep or erase the phone’s copy; the data stays on your account."
+      "body": "An account is optional. You can create it with your email address and a password, or with Apple or Google.\n\n• Account data: your email address, your first and last name if you give them, and, with Apple or Google, the identifier that service sends us. Apple and Google receive none of your MySky data.\n• Age and consent: the age group, the date of your consent and, for a minor, the parent’s name (see “Minors”).\n• Synced data: everything you enter in the app (see “The data you enter”), including your attachments and profile photo.\n• Why: only to sign you in and let you find your data on your devices. Legal basis: your consent, given when you create the account, which you can withdraw by deleting the account.\n• Where: with our host Supabase, in the {{region}} region. Data may therefore be hosted outside Cameroon; Law No. 2024/017 regulates this type of transfer.\n• Who can access it: only you, from the app. The host acts on our behalf and does not use your data for itself. We only access it when needed to answer your request or a legal obligation.\n• Signing out: you choose to keep or erase the phone’s copy; the data stays on your account."
     },
     "feedback": {
       "title": "Give feedback",
@@ -1925,7 +1929,7 @@
     "badge_one": "{{count}} conflict to resolve",
     "badge_other": "{{count}} conflicts to resolve",
     "title": "Sync conflicts",
-    "intro": "These changes made on this phone were replaced by a newer version from another device, or refused by the server. Nothing is lost: you decide.",
+    "intro": "The same item was changed on two devices, or a change was refused by the server. The newest was kept and the other is here: you decide.",
     "empty": "No pending conflict",
     "replaced": "Replaced by another device’s version",
     "rejected": "Refused by the server",
@@ -2005,7 +2009,15 @@
     },
     "line": "{{label}}: {{value}}",
     "newToastDetail": "Choose which version to keep.",
-    "restoreConfirm": "Restore"
+    "restoreConfirm": "Restore",
+    "other": "Other device’s version",
+    "keptHere": "Kept version (this phone)",
+    "replacedOther": "Replaced by this phone’s version",
+    "restoreOther": "Use this version",
+    "restoreTitleOther": "Use this version?",
+    "restoreMessageOther": "The current version will be replaced by the other device’s, then sent to the server.",
+    "ignoreTitleOther": "Discard this version?",
+    "ignoreMessageOther": "The other device’s version will be discarded for good; this phone’s version stays."
   },
   "feedback": {
     "title": "Give feedback",
@@ -2140,5 +2152,19 @@
   "errorReports": {
     "enable": "Send error reports",
     "enableHint": "Helps fix crashes. Never your notes, amounts or name."
+  },
+  "consent": {
+    "title": "Before your data is backed up",
+    "intro": "Your account keeps a copy of your data on the MySky server, including money, mood and weight if you record them. We need your consent.",
+    "age": "Your age",
+    "adult": "18 or over",
+    "minor": "Under 18",
+    "ageRequired": "Choose your age group.",
+    "guardianIntro": "Hand your phone to your parent or legal guardian: they must fill in the rest.",
+    "guardianName": "Name of the parent or legal guardian",
+    "guardianAgrees": "I am their parent or legal guardian. I was able to read the privacy policy and I agree that MySky keeps their data on their account.",
+    "guardianRequired": "A parent or legal guardian must agree.",
+    "accept": "Agree and continue",
+    "decline": "Decline and sign out"
   }
 }

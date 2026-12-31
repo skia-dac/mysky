@@ -44,7 +44,7 @@ import {
   type Note,
 } from '@/modules/productivity';
 import { toIsoDate } from '@/shared/dates';
-import { useDb, useLiveQuery } from '@/shared/db';
+import { subscribeToChanges, useDb, useLiveQuery } from '@/shared/db';
 import { AppError, userMessageKey } from '@/shared/errors';
 import { logger } from '@/shared/logger';
 import { useSpaces } from '@/shared/SpacesContext';
@@ -115,6 +115,8 @@ export default function NoteScreen() {
    * enregistré, ou la note n'a pas pu être lue, et rien ne doit alors être écrit à sa place.
    */
   const persisted = useRef<Snapshot | null>(null);
+  /** Compte les débuts et fins d'enregistrement : une relecture qui en croise un est ignorée. */
+  const writes = useRef(0);
   /** Titre proposé depuis un cours : seul, il ne suffit pas à créer la note. */
   const prefilledTitle = useRef<string | null>(null);
   const [editing, setEditing] = useState(isNew);
@@ -203,6 +205,28 @@ export default function NoteScreen() {
     };
   }, [db, params.id, isNew, reloadKey]);
 
+  // La note change ailleurs (synchronisation) pendant qu'elle est ouverte : si rien n'est en cours
+  // de frappe, on affiche la nouvelle version ; sinon l'enregistrement gardera les deux.
+  useEffect(
+    () =>
+      subscribeToChanges((tables) => {
+        const id = noteIdRef.current;
+        if (!id || !tables.has('notes') || deleted.current) return;
+        const seen = writes.current;
+        getNote(db, id).then(
+          (n) => {
+            const known = persisted.current;
+            if (!n || !known || seen !== writes.current || seen % 2 === 1) return;
+            const typing =
+              latest.current.title !== known.title || latest.current.content !== known.content;
+            if (!typing && (n.title !== known.title || n.content !== known.content)) applyNote(n);
+          },
+          (e: unknown) => logger.error(e, { where: 'note.refresh' }),
+        );
+      }),
+    [db],
+  );
+
   const fail = (e: unknown) => {
     setStatus('idle');
     showError(
@@ -215,16 +239,16 @@ export default function NoteScreen() {
   /**
    * Enregistrement (crée la note au premier contenu). Retourne l'id de la note, ou `null` si
    * rien n'est à enregistrer. `explicit` : l'utilisateur agit sur la note (favori…), le titre
-   * pré-rempli suffit alors à la créer.
+   * pré-rempli suffit alors à la créer. `force` : la créer même vide (pièce jointe d'abord).
    */
   const persist = useCallback(
-    async (explicit = false): Promise<string | null> => {
+    async (explicit = false, force = false): Promise<string | null> => {
       if (deleted.current) return null;
       if (!noteIdRef.current && !creating.current) {
         const snapshot = { ...latest.current };
         const { title: tt, content: cc } = snapshot;
         const typedTitle = tt.trim() !== '' && (explicit || tt !== prefilledTitle.current);
-        if (cc.trim() === '' && !typedTitle) return null;
+        if (cc.trim() === '' && !typedTitle && !force) return null;
         setStatus('saving');
         creating.current = createNote(db, {
           title: tt,
@@ -256,8 +280,28 @@ export default function NoteScreen() {
       const snapshot = { ...latest.current };
       if (snapshot.title === before.title && snapshot.content === before.content) return id;
       setStatus('saving');
-      await saveNoteContent(db, id, snapshot.title, snapshot.content);
-      persisted.current = snapshot;
+      writes.current++;
+      try {
+        const copied = await saveNoteContent(
+          db,
+          id,
+          snapshot.title,
+          snapshot.content,
+          before,
+          tRef.current('notes.otherVersionSuffix'),
+        );
+        persisted.current = snapshot;
+        if (copied)
+          showToast(
+            {
+              title: tRef.current('notes.otherVersionKept'),
+              detail: tRef.current('notes.otherVersionKeptDetail'),
+            },
+            { tone: 'warning' },
+          );
+      } finally {
+        writes.current++;
+      }
       setStatus('saved');
       setUpdatedAt(new Date().toISOString());
       return id;
@@ -359,18 +403,20 @@ export default function NoteScreen() {
 
   const attach = async (kind: 'image' | 'file') => {
     try {
-      const id = noteId ?? (await persist(true));
-      const target =
-        id ??
-        (await createNote(db, {
-          title: latest.current.title,
-          content: latest.current.content,
-          subjectId,
-          categoryId,
-        }));
-      if (!noteId) setNoteId(target);
+      // Le fichier est rangé dans le dossier de la note : elle est créée avant, par le même chemin
+      // que la frappe (sinon le texte tapé ensuite ne serait jamais enregistré).
+      const created = noteIdRef.current === null;
+      const target = await persist(true, true);
+      if (!target) return;
       const picked = kind === 'image' ? await pickImage(target) : await pickDocument(target);
       if (picked) await addAttachment(db, target, picked);
+      else if (created && !latest.current.title.trim() && !latest.current.content.trim()) {
+        // Choix annulé et rien d'écrit : pas de note vide dans la liste.
+        await deleteNote(db, target);
+        persisted.current = null;
+        setNoteId(null);
+        setStatus('idle');
+      }
     } catch (e) {
       fail(e);
     }

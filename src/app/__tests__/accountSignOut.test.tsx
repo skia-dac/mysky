@@ -17,6 +17,7 @@ const mockAuth = {
   loading: false,
   session: null,
   userId: 'user-1',
+  consented: true,
   email: 'a@b.c',
 };
 let mockLeft: number[] = [];

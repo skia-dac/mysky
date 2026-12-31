@@ -65,7 +65,9 @@ async function readInfo(db: Db): Promise<Info> {
  */
 export function useAccountBackup() {
   const db = useDb();
-  const { enabled, loading: authLoading, userId } = useAuth();
+  const { enabled, loading: authLoading, userId: signedInAs, consented } = useAuth();
+  // Accord pas encore donné : rien n'est sauvegardé, on ne le laisse pas croire.
+  const userId = consented ? signedInAs : null;
   const sync = useSyncStatus();
   const now = useNow(60_000);
   const info = useLiveQuery(

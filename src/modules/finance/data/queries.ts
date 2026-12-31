@@ -35,6 +35,20 @@ export async function listTransactions(db: Db, range: { from?: IsoDate; to?: Iso
   return rows.map(toTransaction);
 }
 
+/**
+ * Paiements de charges et cotisations, cherchés par l'ÉCHÉANCE qu'ils règlent et non par leur date :
+ * un loyer payé en avance ou en retard reste rattaché à son mois.
+ */
+export async function listDuePayments(db: Db, range: { from: IsoDate; to: IsoDate }) {
+  const rows = await db.getAllAsync<TransactionRow>(
+    `SELECT * FROM money_transactions
+      WHERE ${ALIVE} AND recurring_id IS NOT NULL AND kind = 'expense'
+        AND occurrence_date >= ? AND occurrence_date <= ?`,
+    [range.from, range.to],
+  );
+  return rows.map(toTransaction);
+}
+
 export async function getTransaction(db: Db, id: string) {
   const row = await db.getFirstAsync<TransactionRow>(
     `SELECT * FROM money_transactions WHERE id = ? AND ${ALIVE}`,

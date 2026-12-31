@@ -23,6 +23,8 @@ export type MoneyInput = {
   range: PeriodRange;
   /** Opérations des périodes précédentes (jusqu'à `LATE_PERIODS`) ET de la période affichée. */
   transactions: readonly Transaction[];
+  /** Paiements rattachés aux échéances affichées, quelle que soit leur date (par défaut : `transactions`). */
+  duePayments?: readonly Transaction[];
   /** Solde (toutes opérations) avant le début de la période affichée. */
   balanceBeforeRange: number;
   recurring: readonly Recurring[];
@@ -156,17 +158,18 @@ export function moneyOverview(input: MoneyInput): MoneyOverview {
   // Période en cours : une échéance des périodes précédentes restée impayée ne disparaît pas,
   // elle reste « en retard » dans « à payer » et dans « après tes charges ». Payée, elle sort
   // de la liste, sauf si elle vient d'être payée pendant cette session (pour pouvoir la décocher).
+  const payments = input.duePayments ?? input.transactions;
   let lateFrom = range.from;
   if (inRange({ date: today }, range))
     for (let i = 0; i < LATE_PERIODS; i++)
       lateFrom = shiftPeriod({ from: lateFrom, to: lateFrom }, input.period, -1).from;
   const late =
     lateFrom < range.from
-      ? dueItems(recurring, mine, lateFrom, addDaysIso(range.from, -1)).filter(
+      ? dueItems(recurring, payments, lateFrom, addDaysIso(range.from, -1)).filter(
           (d) => !d.paid || (input.keepPaidLate?.has(dueKey(d)) ?? false),
         )
       : [];
-  const due = [...late, ...dueItems(recurring, mine, range.from, range.to)];
+  const due = [...late, ...dueItems(recurring, payments, range.from, range.to)];
   const unpaidTotal = due.filter((d) => !d.paid).reduce((s, d) => s + d.amountMinor, 0);
   const afterCharges = balance - unpaidTotal;
   const left = daysLeft(range, today);

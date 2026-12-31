@@ -173,11 +173,22 @@ export default function CourseFormScreen() {
 
   const submit = () =>
     run(async () => {
+      let splitId: string | null = null;
       if (params.id && following)
-        await splitSeriesEverywhere(db, params.id, params.date as string, form);
+        splitId = await splitSeriesEverywhere(db, params.id, params.date as string, form);
       else if (params.id) await updateCourse(db, params.id, form);
       else await createCourse(db, form);
-      leave(goBack);
+      // Les séances suivantes ont une nouvelle série : on revient sur ELLE, pas sur l'ancienne.
+      const moved = splitId !== null && splitId !== params.id ? splitId : null;
+      if (moved) {
+        const sameDay = isoWeekday(params.date as string) === form.weekday;
+        leave(() =>
+          router.dismissTo({
+            pathname: '/courses/[id]',
+            params: { id: moved, ...(sameDay ? { date: params.date as string } : {}) },
+          }),
+        );
+      } else leave(goBack);
       // Rappel avant le cours (le sien ou celui des réglages) ou fin de cours : sans permission,
       // ils ne sonneraient jamais.
       void getNotificationPreferences(db)

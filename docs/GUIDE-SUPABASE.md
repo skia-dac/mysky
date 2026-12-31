@@ -204,6 +204,19 @@ Pendant que le serveur tourne, la touche **s** bascule entre build de développe
    `user_id`.
 6. Pour aller plus loin (deuxième téléphone, conflits, hors connexion) : `docs/CHECKLIST-APPAREIL.md`.
 
+## 9. Donner les clés à EAS (avant un build de test ou de store)
+
+`.env.local` reste sur ton PC : EAS ne le reçoit pas. Sans cette étape, l'app publiée n'aurait ni
+comptes ni sauvegarde ; le build s'arrête donc avec un message si les clés manquent.
+
+```powershell
+npx eas-cli@latest env:create --name EXPO_PUBLIC_SUPABASE_URL --value "https://xxxx.supabase.co" --environment production --environment preview --environment development --visibility plaintext
+npx eas-cli@latest env:create --name EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY --value "sb_publishable_xxxx" --environment production --environment preview --environment development --visibility plaintext
+npx eas-cli@latest env:list --environment production
+```
+
+Ces deux valeurs sont publiques. La clé `service_role` ne va jamais ici.
+
 ### Si ça ne marche pas
 
 | Ce que tu vois | Cause probable |

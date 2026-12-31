@@ -64,7 +64,37 @@ export async function createTimetable(db: Db, input: TimetableInput) {
 
 export async function updateTimetable(db: Db, id: string, input: TimetableInput) {
   const values = timetableValues(input);
-  return write(db, (w) => w.update('timetables', id, values));
+  return write(db, async (w) => {
+    const before = await w.db.getFirstAsync<{ valid_from: string; valid_until: string }>(
+      'SELECT valid_from, valid_until FROM timetables WHERE id = ? AND deleted_at IS NULL',
+      [id],
+    );
+    await w.update('timetables', id, values);
+    if (before) await alignCourses(w, id, before, values);
+  });
+}
+
+/**
+ * Le semestre change de dates : ses cours hebdomadaires qui commençaient (ou finissaient) avec lui
+ * suivent. Un cours qui a ses propres dates (option d'un mois…) et les cours uniques ne bougent pas.
+ */
+async function alignCourses(
+  w: EntityWriter,
+  timetableId: string,
+  before: { valid_from: string; valid_until: string },
+  after: { valid_from: string; valid_until: string },
+) {
+  const series = await w.db.getAllAsync<{ id: string; valid_from: string; valid_until: string }>(
+    `SELECT id, valid_from, valid_until FROM course_series
+      WHERE timetable_id = ? AND recurrence = 'weekly' AND deleted_at IS NULL`,
+    [timetableId],
+  );
+  for (const s of series) {
+    const from = s.valid_from === before.valid_from ? after.valid_from : s.valid_from;
+    const until = s.valid_until === before.valid_until ? after.valid_until : s.valid_until;
+    if (from <= until)
+      await w.update('course_series', s.id, { valid_from: from, valid_until: until });
+  }
 }
 
 /**

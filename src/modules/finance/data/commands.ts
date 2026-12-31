@@ -1,4 +1,4 @@
-import type { IsoDate } from '@/shared/dates';
+import { addDaysIso, type IsoDate } from '@/shared/dates';
 import { write, type Db, type EntityWriter, type Values } from '@/shared/db';
 import { AppError } from '@/shared/errors';
 import { parseInput, ValidationError } from '@/shared/validation';
@@ -152,13 +152,30 @@ export async function updateRecurring(db: Db, id: string, input: RecurringInput)
     const current = await w.db.getFirstAsync<{
       payout_date: string | null;
       end_date: string | null;
-    }>(`SELECT payout_date, end_date FROM money_recurring WHERE id = ? AND ${ALIVE}`, [id]);
+      start_date: string;
+      frequency: string;
+    }>(
+      `SELECT payout_date, end_date, start_date, frequency FROM money_recurring WHERE id = ? AND ${ALIVE}`,
+      [id],
+    );
     if (!current) throw new AppError('notFound');
     // Nouveau tour de tontine : il sera compté à sa nouvelle date.
     const reset: Values = current.payout_date !== values.payout_date ? { payout_recorded: 0 } : {};
     // Date de fin non fournie (`undefined`) : celle déjà enregistrée est gardée ; `null` l'efface.
     const endDate: Values = input.endDate === undefined ? { end_date: current.end_date } : {};
-    await w.update('money_recurring', id, { ...values, ...reset, ...endDate });
+    // Mois ↔ semaine : les échéances déjà payées ne sont pas recalculées avec le nouveau rythme
+    // (un loyer payé par mois deviendrait trois semaines impayées). Le rythme part de la suivante.
+    let startDate: Values = {};
+    if (current.frequency !== values.frequency && current.start_date === values.start_date) {
+      const last = await w.db.getFirstAsync<{ d: string | null }>(
+        `SELECT MAX(occurrence_date) AS d FROM money_transactions
+          WHERE ${ALIVE} AND recurring_id = ? AND kind = 'expense'`,
+        [id],
+      );
+      if (last?.d && last.d >= current.start_date)
+        startDate = { start_date: addDaysIso(last.d, 1) };
+    }
+    await w.update('money_recurring', id, { ...values, ...reset, ...endDate, ...startDate });
   });
 }
 
@@ -182,6 +199,14 @@ async function recurringRow(w: EntityWriter, id: string) {
   );
   if (!row) throw new AppError('notFound');
   return toRecurring(row);
+}
+
+/**
+ * Id de l'opération qui règle une échéance (ou encaisse un tour) : le même sur chaque téléphone,
+ * pour que deux appareils qui la notent avant de se synchroniser ne la comptent qu'une fois.
+ */
+function occurrenceId(recurringId: string, kind: 'expense' | 'income', date: string): string {
+  return `${recurringId}:${kind}:${date}`;
 }
 
 /** « Payé » : l'échéance devient une dépense du jour choisi (par défaut, la date de l'échéance). */
@@ -209,7 +234,11 @@ export async function payDue(
       recurringId: r.id,
       occurrenceDate,
     });
-    return w.insert('money_transactions', values);
+    return w.insertOnce(
+      'money_transactions',
+      occurrenceId(recurringId, 'expense', occurrenceDate),
+      values,
+    );
   });
 }
 
@@ -229,23 +258,29 @@ export async function unpayDue(db: Db, recurringId: string, occurrenceDate: IsoD
  * une seule fois par tour. Retourne le nombre d'entrées ajoutées.
  */
 export async function recordDuePayouts(db: Db, today: IsoDate): Promise<number> {
-  const due = await db.getAllAsync<RecurringRow>(
-    `SELECT * FROM money_recurring WHERE ${ALIVE} AND kind = 'tontine' AND payout_auto = 1
+  const listDue = (from: Db) =>
+    from.getAllAsync<RecurringRow>(
+      `SELECT * FROM money_recurring WHERE ${ALIVE} AND kind = 'tontine' AND payout_auto = 1
        AND payout_recorded = 0 AND payout_date IS NOT NULL AND payout_date <= ? AND payout_minor > 0`,
-    [today],
-  );
-  if (due.length === 0) return 0;
+      [today],
+    );
+  // Cas courant (rien à compter) : pas de transaction.
+  if ((await listDue(db)).length === 0) return 0;
   return write(db, async (w) => {
+    // Relu DANS la transaction : un autre passage a pu les compter entre-temps.
+    const due = await listDue(w.db);
     for (const row of due) {
       const r = toRecurring(row);
-      await w.insert(
+      const date = r.payoutDate as string;
+      await w.insertOnce(
         'money_transactions',
+        occurrenceId(r.id, 'income', date),
         transactionValues({
           kind: 'income',
           amountMinor: r.payoutMinor ?? 0,
           currency: r.currency,
           categoryId: TONTINE_INCOME,
-          date: r.payoutDate as string,
+          date,
           note: r.name,
           recurringId: r.id,
           occurrenceDate: r.payoutDate,

@@ -5,8 +5,9 @@ import { View } from 'react-native';
 
 import { AccountsUnavailable } from '@/components/AccountsUnavailable';
 import { AuthButtons } from '@/components/AuthButtons';
+import { ConsentFields } from '@/components/ConsentFields';
 import { useAfterSignIn } from '@/hooks/useAfterSignIn';
-import { accountMessageKey, PASSWORD_MIN, signUp, useAuth } from '@/modules/identity';
+import { accountMessageKey, emptyConsent, PASSWORD_MIN, signUp, useAuth } from '@/modules/identity';
 import { useDb } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
 import { useTheme } from '@/shared/theme';
@@ -36,6 +37,7 @@ export default function SignUpScreen() {
     password: '',
     confirm: '',
   });
+  const [consent, setConsent] = useState(emptyConsent);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const { errors, saving, run } = useSave((e) => accountMessageKey(e, userMessageKey));
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
@@ -63,7 +65,7 @@ export default function SignUpScreen() {
       saving={saving}
       onSubmit={() =>
         run(async () => {
-          const { needsConfirmation } = await signUp(form);
+          const { needsConfirmation } = await signUp(form, consent);
           await fillProfileFromSignUp(db, form);
           if (needsConfirmation) setSentTo(form.email.trim().toLowerCase());
           else await after();
@@ -142,6 +144,11 @@ export default function SignUpScreen() {
         secureTextEntry
         autoComplete="new-password"
         textContentType="newPassword"
+      />
+      <ConsentFields
+        value={consent}
+        onChange={(patch) => setConsent((c) => ({ ...c, ...patch }))}
+        errors={errors}
       />
       <AppText variant="caption" color="muted">
         {t('auth.privacyNotice')}

@@ -33,7 +33,7 @@ Tu choisis ce que tu enregistres dans MySky :
 - tes sessions et séances de révision, tes habitudes, avec les raisons que tu notes quand une habitude n’est pas faite (facultatif), et ton journal d’humeur et d’énergie (facultatif) ;
 - ton suivi sportif, si tu l’actives sur une habitude : la durée de tes séances, ton poids et tes photos de progression (facultatif). Ces photos restent uniquement sur ton téléphone : elles ne sont jamais envoyées au serveur, même avec un compte ;
 - ton argent, si tu utilises l’onglet Argent : les dépenses et entrées que tu notes (montant, catégorie, date, note), tes charges fixes, tontines, objectifs d’épargne et prêts (avec le nom de la personne que tu indiques). MySky n’est relié à aucune banque ni à aucun compte Mobile Money : tout est saisi par toi ;
-- tes réglages.
+- tes réglages. Avec un compte, la devise, le budget, les espaces, les semaines A / B, les rappels et l’accueil te suivent ; la langue, l’apparence et le verrouillage restent propres à chaque téléphone.
 
 Ces données sont enregistrées sur ton téléphone, dans l’espace privé de l’app, auquel les autres applications n’ont pas accès. Si tu as un compte, elles sont aussi copiées sur le serveur (voir « Compte et synchronisation »). Elles servent seulement à faire fonctionner MySky : afficher ta journée, ton calendrier, tes rappels, tes statistiques, et les retrouver sur tes appareils.
 
@@ -77,7 +77,13 @@ Sur le téléphone, tes données sont dans l’espace privé de l’app, et ta s
 
 ### Élèves mineurs
 
-MySky peut être utilisée par des élèves mineurs, avec ou sans compte. Si tu es mineur, demande l’accord de tes parents ou de ton responsable légal avant de créer un compte, et parle-leur de ton utilisation de MySky.
+MySky peut être utilisée sans compte par des élèves mineurs : les données restent alors sur le téléphone.
+
+Pour créer un compte quand on a moins de 18 ans, l’accord d’un parent ou du responsable légal est obligatoire. L’app le demande avant tout envoi : le parent écrit son nom et accepte sur le téléphone. Sans cet accord, aucune donnée n’est envoyée.
+
+Nous gardons avec le compte : la tranche d’âge (18 ans ou plus, ou moins), le nom du parent pour un mineur, et la date de l’accord. Nous ne demandons ni date de naissance ni pièce d’identité.
+
+Un parent peut retirer son accord à tout moment : en supprimant le compte dans l’app, ou en nous écrivant à kamgayvanarmel@gmail.com.
 
 ### Tes droits
 
@@ -92,6 +98,7 @@ Pour toute question : kamgayvanarmel@gmail.com. Tu peux aussi saisir l’Autori
 Le compte est facultatif. Tu peux le créer avec ton adresse e-mail et un mot de passe, ou avec Apple ou Google.
 
 - Données du compte : ton adresse e-mail, ton prénom et ton nom si tu les donnes, et, avec Apple ou Google, l’identifiant que ce service nous transmet. Apple et Google ne reçoivent aucune de tes données MySky.
+- Âge et accord : la tranche d’âge, la date de ton accord et, pour un mineur, le nom du parent (voir « Élèves mineurs »).
 - Données synchronisées : tout ce que tu enregistres dans l’app (voir « Les données que tu enregistres »), y compris tes pièces jointes et ta photo de profil.
 - Pourquoi : uniquement pour te connecter et retrouver tes données sur tes appareils. Base légale : ton consentement, donné en créant le compte, et que tu peux retirer en supprimant le compte.
 - Où : chez notre hébergeur Supabase, dans la région [à compléter]. Les données peuvent donc être hébergées hors du Cameroun ; la loi n° 2024/017 encadre ce type de transfert.
@@ -164,7 +171,7 @@ You choose what you enter in MySky:
 - your study and revision sessions, your habits, with the reasons you note when a habit is not done (optional), and your mood and energy journal (optional);
 - your sport tracking, if you turn it on for a habit: the duration of your sessions, your weight and your progress photos (optional). These photos stay only on your phone: they are never sent to the server, even with an account;
 - your money, if you use the Money tab: the expenses and income you note (amount, category, date, note), your fixed costs, tontines, savings goals and loans (with the person’s name you give). MySky is not connected to any bank or Mobile Money account: you enter everything yourself;
-- your settings.
+- your settings. With an account, the currency, budget, spaces, A / B weeks, reminders and home layout follow you; language, appearance and app lock stay specific to each phone.
 
 This data is stored on your phone, in the app’s private space, which other apps cannot access. If you have an account, it is also copied to the server (see “Account and sync”). It is only used to make MySky work: show your day, your calendar, your reminders, your statistics, and find them on your devices.
 
@@ -208,7 +215,13 @@ On the phone, your data is in the app’s private space, and your sign-in sessio
 
 ### Minors
 
-MySky can be used by pupils under the age of majority, with or without an account. If you are a minor, ask your parents or legal guardian before creating an account, and talk to them about your use of MySky.
+Pupils under 18 can use MySky without an account: the data then stays on the phone.
+
+To create an account when under 18, a parent or legal guardian must agree. The app asks before anything is sent: the parent writes their name and agrees on the phone. Without this, no data is sent.
+
+We keep with the account: the age group (18 or over, or under), the parent’s name for a minor, and the date of consent. We ask for no date of birth and no identity document.
+
+A parent can withdraw consent at any time: by deleting the account in the app, or by writing to us at kamgayvanarmel@gmail.com.
 
 ### Your rights
 
@@ -223,6 +236,7 @@ For any question: kamgayvanarmel@gmail.com. You can also contact the Personal Da
 An account is optional. You can create it with your email address and a password, or with Apple or Google.
 
 - Account data: your email address, your first and last name if you give them, and, with Apple or Google, the identifier that service sends us. Apple and Google receive none of your MySky data.
+- Age and consent: the age group, the date of your consent and, for a minor, the parent’s name (see “Minors”).
 - Synced data: everything you enter in the app (see “The data you enter”), including your attachments and profile photo.
 - Why: only to sign you in and let you find your data on your devices. Legal basis: your consent, given when you create the account, which you can withdraw by deleting the account.
 - Where: with our host Supabase, in the [to be completed] region. Data may therefore be hosted outside Cameroon; Law No. 2024/017 regulates this type of transfer.

@@ -1,4 +1,4 @@
-import { getSupabase, mergeDuplicateProfiles } from '@/modules/identity';
+import { getSupabase, mergeDuplicateProfiles, reconcileSettings } from '@/modules/identity';
 import type { Db } from '@/shared/db';
 import { isAppError } from '@/shared/errors';
 import { logger } from '@/shared/logger';
@@ -70,7 +70,10 @@ function start(db: Db, userId: string, fromRetry: boolean): Promise<SyncReport |
       let report = await syncOnce(db, remote);
       // Le pull vient de ramener le profil du compte : s'il double un profil créé hors ligne,
       // on fusionne tout de suite et on renvoie le résultat sans attendre la prochaine synchro.
-      if (await mergeDuplicateProfiles(db)) report = await syncOnce(db, remote);
+      const merged = await mergeDuplicateProfiles(db);
+      // Réglages du compte (devise, espaces, semaines A / B…) accordés avec ceux du téléphone.
+      const settings = await reconcileSettings(db);
+      if (merged || settings) report = await syncOnce(db, remote);
       await syncFiles(db, userId, supabaseFileStore(client));
       cancelSyncRetry();
       setSyncStatus({ state: 'idle', lastError: null });

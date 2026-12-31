@@ -17,8 +17,9 @@ const FILE_COLUMNS: Partial<Record<string, string>> = {
  *    regroupée par élément, avec le numéro de version connu ;
  * 2. réception : les lignes modifiées sur le serveur depuis le dernier curseur sont appliquées,
  *    sauf celles qui ont des modifications locales pas encore envoyées ;
- * 3. conflit (l'élément a changé ailleurs) : la modification la plus récente gagne. Si c'est celle
- *    du serveur, la version locale est gardée dans `sync_conflicts` : rien n'est perdu en silence.
+ * 3. conflit (l'élément a changé ailleurs) : des champs différents sont fusionnés. Pour un même
+ *    champ, la modification la plus récente gagne et l'autre version est gardée dans
+ *    `sync_conflicts` : rien n'est perdu en silence.
  */
 
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
@@ -125,8 +126,9 @@ function parsePayload(text: string): Row {
 
 /** Regroupe la file par élément : une seule modification par élément, dans l'ordre d'origine. */
 async function buildGroups(db: Db): Promise<Group[]> {
+  // Ordre d'insertion, jamais l'heure : l'horloge du téléphone peut reculer.
   const rows = await db.getAllAsync<OutboxRow>(
-    'SELECT mutation_id, entity, entity_id, operation, payload, created_at FROM sync_outbox ORDER BY created_at, rowid',
+    'SELECT mutation_id, entity, entity_id, operation, payload, created_at FROM sync_outbox ORDER BY rowid',
     [],
   );
   const groups = new Map<string, { entity: SyncedTable; id: string; rows: OutboxRow[] }>();
@@ -221,11 +223,21 @@ async function enqueue(
   id: string,
   operation: 'create' | 'update' | 'delete',
   payload: Row,
+  base: Row | null = null,
 ): Promise<void> {
   await db.runAsync(
-    `INSERT INTO sync_outbox (mutation_id, entity, entity_id, operation, payload, base_version, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [newId(), table, id, operation, JSON.stringify(payload), null, nowIso()],
+    `INSERT INTO sync_outbox (mutation_id, entity, entity_id, operation, payload, base_version, created_at, base_payload)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      newId(),
+      table,
+      id,
+      operation,
+      JSON.stringify(payload),
+      null,
+      nowIso(),
+      base ? JSON.stringify(base) : null,
+    ],
   );
 }
 
@@ -350,9 +362,16 @@ async function applyPushResult(
   } else {
     const local = await localRow(txn, g.entity, g.id);
     if (!local) return;
+    if (await mergeFields(txn, g, local, r.server, outcome)) return;
     const serverUpdated = String(r.server.updated_at ?? '');
     if (String(local.updated_at ?? '') >= serverUpdated) {
-      // Notre modification est la plus récente : on la renvoie sur la version du serveur.
+      // Notre modification est la plus récente : on la renvoie sur la version du serveur. Une
+      // création déjà arrivée (réponse perdue) n'est pas un conflit : c'est la même saisie.
+      if (g.mutation.operation !== 'create' && differs(local, r.server)) {
+        await recordConflict(txn, g.entity, serverAsRow(r.server), { ...local, ...KEPT_LOCAL });
+        outcome.changed.push(g.entity);
+        outcome.conflicts++;
+      }
       await txn.runAsync(`UPDATE ${g.entity} SET version = ? WHERE id = ?`, [
         Number(r.server.version ?? 0),
         g.id,
@@ -413,6 +432,88 @@ async function applyPushResults(
     }
   });
   return total;
+}
+
+/** Marque un conflit où la version de CE téléphone a gagné (celle mise de côté vient d'ailleurs). */
+export const KEPT_LOCAL = { _kept: 'local' } as const;
+
+const norm = (v: unknown) =>
+  v === undefined || v === null ? null : typeof v === 'boolean' ? String(Number(v)) : String(v);
+const same = (a: unknown, b: unknown) => norm(a) === norm(b);
+const TECHNICAL = new Set(['id', 'version', 'sync_status', 'created_at', 'updated_at']);
+
+const differs = (local: Row, server: Record<string, unknown>) =>
+  Object.keys(local).some((k) => !TECHNICAL.has(k) && k in server && !same(local[k], server[k]));
+
+const serverAsRow = (server: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(server).filter(([k]) => !SERVER_ONLY.has(k))) as Row;
+
+/**
+ * Deux téléphones ont modifié le même élément : garde les champs changés de chaque côté. Pour un
+ * champ changé des deux côtés, le plus récent gagne et l'autre version va dans `sync_conflicts`.
+ * Retourne `false` si la fusion n'est pas possible (création, suppression, ancienne file sans
+ * valeurs de départ) : la règle « ligne entière, la plus récente gagne » s'applique alors.
+ */
+async function mergeFields(
+  txn: Db,
+  g: Group,
+  local: Row,
+  server: Record<string, unknown>,
+  outcome: PushOutcome,
+): Promise<boolean> {
+  if (server.deleted_at || local.deleted_at) return false;
+  // Relu ici : une saisie a pu s'ajouter pendant l'échange avec le serveur.
+  const rows = await txn.getAllAsync<OutboxRow & { base_payload: string | null }>(
+    'SELECT * FROM sync_outbox WHERE entity = ? AND entity_id = ? ORDER BY rowid',
+    [g.entity, g.id],
+  );
+  const base: Row = {};
+  const sent = new Map<string, unknown[]>();
+  for (const r of rows) {
+    if (r.operation !== 'update' || r.base_payload === null) return false;
+    const before = parsePayload(r.base_payload);
+    for (const [k, v] of Object.entries(parsePayload(r.payload))) {
+      if (TECHNICAL.has(k)) continue;
+      if (!(k in base)) base[k] = before[k] ?? null;
+      sent.set(k, [...(sent.get(k) ?? []), v]);
+    }
+  }
+  const mine = [...sent.keys()].filter((k) => k in local);
+  // Changé ailleurs aussi, vers une autre valeur (et pas par un de nos envois, réponse perdue).
+  const contested = mine.filter(
+    (k) =>
+      !same(server[k], base[k]) &&
+      !same(server[k], local[k]) &&
+      !sent.get(k)!.some((v) => same(v, server[k])),
+  );
+  const localWins = String(local.updated_at ?? '') >= String(server.updated_at ?? '');
+  const kept = mine.filter(
+    (k) => !same(server[k], local[k]) && (localWins || !contested.includes(k)),
+  );
+  if (contested.length > 0) {
+    if (localWins)
+      await recordConflict(txn, g.entity, serverAsRow(server), { ...local, ...KEPT_LOCAL });
+    else await recordConflict(txn, g.entity, local, server);
+    outcome.conflicts++;
+  }
+  await deleteOutbox(
+    txn,
+    rows.map((r) => r.mutation_id),
+  );
+  await applyServerRow(txn, g.entity, server);
+  outcome.changed.push(g.entity);
+  if (kept.length === 0) return true;
+  const values: Row = Object.fromEntries(kept.map((k) => [k, local[k] ?? null]));
+  values.updated_at = nowIso();
+  const names = Object.keys(values);
+  await txn.runAsync(
+    `UPDATE ${g.entity} SET ${names.map((n) => `${n} = ?`).join(', ')}, sync_status = 'pending_update' WHERE id = ?`,
+    [...names.map((n) => values[n] ?? null), g.id],
+  );
+  const serverBase = Object.fromEntries(kept.map((k) => [k, (server[k] ?? null) as SqlValue]));
+  await enqueue(txn, g.entity, g.id, 'update', values, serverBase);
+  outcome.retry = true;
+  return true;
 }
 
 async function push(db: Db, remote: RemoteApi, report: SyncReport, changed: Set<string>) {

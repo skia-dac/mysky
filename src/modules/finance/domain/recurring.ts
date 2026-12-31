@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
-import { addDaysIso, fromIsoDate, isoWeekday, toIsoDate, type IsoDate } from '@/shared/dates';
+import {
+  addDaysIso,
+  fromIsoDate,
+  isoWeekday,
+  startOfWeekOn,
+  toIsoDate,
+  type IsoDate,
+} from '@/shared/dates';
 import { fieldLimits, MONEY_MAX_MINOR } from '@/shared/fieldLimits';
 import { isoDate, optionalId, optionalText, optionalTime, requiredText } from '@/shared/validation';
 
@@ -109,9 +116,23 @@ export type DueItem = {
   paid: boolean;
   /** Id de l'opération qui a payé cette échéance. */
   transactionId: string | null;
+  /** Échéance notée sur ce paiement : différente de `date` si le jour prévu a changé depuis. */
+  paidFor: IsoDate | null;
 };
 
-/** Échéances d'une période, avec « payé » si une opération y est rattachée. */
+/** Marge à lire autour d'une période pour retrouver un paiement dont le jour prévu a changé. */
+export const DUE_MATCH_DAYS = 31;
+
+const sameSpan = (r: Pick<Recurring, 'frequency'>, a: IsoDate, b: IsoDate) =>
+  r.frequency === 'monthly'
+    ? a.slice(0, 7) === b.slice(0, 7)
+    : startOfWeekOn(a, 1) === startOfWeekOn(b, 1);
+
+/**
+ * Échéances d'une période, avec « payé » si une opération y est rattachée. Un paiement règle
+ * l'échéance de sa date exacte ; si le jour prévu a été changé depuis (loyer du 5 passé au 10), il
+ * règle toujours celle de son mois (ou de sa semaine) : un mois payé ne redevient pas une dette.
+ */
 export function dueItems(
   recurring: readonly Recurring[],
   payments: readonly {
@@ -123,20 +144,30 @@ export function dueItems(
   from: IsoDate,
   to: IsoDate,
 ): DueItem[] {
-  const paid = new Map<string, string>();
-  for (const p of payments)
-    if (p.recurringId && p.occurrenceDate && p.kind === 'expense')
-      paid.set(`${p.recurringId}|${p.occurrenceDate}`, p.id);
+  const byCharge = new Map<string, { id: string; date: IsoDate }[]>();
+  for (const p of payments) {
+    if (!p.recurringId || !p.occurrenceDate || p.kind !== 'expense') continue;
+    const list = byCharge.get(p.recurringId) ?? [];
+    list.push({ id: p.id, date: p.occurrenceDate });
+    byCharge.set(p.recurringId, list);
+  }
   const out: DueItem[] = [];
   for (const r of recurring) {
-    for (const date of occurrencesBetween(r, from, to)) {
-      const id = paid.get(`${r.id}|${date}`) ?? null;
+    const dates = occurrencesBetween(r, from, to);
+    const mine = byCharge.get(r.id) ?? [];
+    for (const date of dates) {
+      const payment =
+        mine.find((p) => p.date === date) ??
+        mine.find(
+          (p) => sameSpan(r, p.date, date) && occurrencesBetween(r, p.date, p.date).length === 0,
+        );
       out.push({
         recurring: r,
         date,
         amountMinor: r.amountMinor,
-        paid: id !== null,
-        transactionId: id,
+        paid: payment !== undefined,
+        transactionId: payment?.id ?? null,
+        paidFor: payment?.date ?? null,
       });
     }
   }

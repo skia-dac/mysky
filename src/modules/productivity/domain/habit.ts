@@ -72,7 +72,11 @@ export const habitInputSchema = z
   });
 
 export type HabitInput = z.input<typeof habitInputSchema>;
-export type Habit = z.output<typeof habitInputSchema> & { id: string; position: number };
+export type Habit = z.output<typeof habitInputSchema> & {
+  id: string;
+  position: number; /** Jour (local) de création : rien n'est attendu avant. */
+  createdOn?: IsoDate;
+};
 
 export type HabitLog = {
   id: string;
@@ -198,6 +202,11 @@ export function isDone(habit: Pick<Habit, 'target'>, log: HabitLog | undefined):
   return !!log && log.status === 'done' && log.count >= habit.target;
 }
 
+/** Jour antérieur à la création de l'habitude : rien n'était attendu. */
+function beforeCreation(habit: Pick<Habit, 'createdOn'>, day: IsoDate): boolean {
+  return habit.createdOn !== undefined && day < habit.createdOn;
+}
+
 export type DayState = 'done' | 'partial' | 'missed' | 'excused' | 'pending' | 'off';
 
 /**
@@ -211,6 +220,8 @@ export function dayState(
   today: IsoDate,
 ): DayState {
   const log = logOn(logs, habit.id, day);
+  // Avant sa création, une habitude n'était pas prévue (sauf un jour noté après coup).
+  if (!log && beforeCreation(habit, day)) return 'off';
   if (log?.status === 'excused') return 'excused';
   if (isDone(habit, log)) return 'done';
   if (log?.status === 'missed') return 'missed';
@@ -239,6 +250,20 @@ export function expectedPerWeek(habit: Habit): number {
 }
 
 /**
+ * Réussites attendues sur une semaine donnée : les jours d'avant la création de l'habitude ne
+ * comptent pas, sauf ceux déjà réussis (notés après coup).
+ */
+export function expectedInWeek(habit: Habit, logs: readonly HabitLog[], weekFrom: IsoDate): number {
+  let days = 0;
+  for (let i = 0; i < 7; i++) {
+    const day = addDaysIso(weekFrom, i);
+    if (!isScheduledOn(habit, day)) continue;
+    if (!beforeCreation(habit, day) || isDone(habit, logOn(logs, habit.id, day))) days++;
+  }
+  return Math.min(expectedPerWeek(habit), days);
+}
+
+/**
  * « N fois / semaine », semaine en cours : on n'attend pas tout dès le lundi. Attendu =
  * min(N, jours écoulés de la semaine), aujourd'hui compté seulement s'il est déjà fait.
  * Une semaine finie (ou à venir) garde N.
@@ -249,7 +274,7 @@ export function expectedInWeekSoFar(
   weekFrom: IsoDate,
   today: IsoDate,
 ): number {
-  const n = expectedPerWeek(habit);
+  const n = expectedInWeek(habit, logs, weekFrom);
   if (habit.frequency !== 'weekly') return n;
   const weekTo = addDaysIso(weekFrom, 6);
   if (today > weekTo || today < weekFrom) return n;
@@ -354,7 +379,7 @@ export function weeklyReview(
         misses.push({ date: d, reasonCode: log?.reasonCode ?? null, reason: log?.reason ?? null });
     }
     const done = doneInWeek(h, logs, weekFrom);
-    const expected = expectedPerWeek(h);
+    const expected = expectedInWeek(h, logs, weekFrom);
     // Semaine en cours d'une habitude « N fois / semaine » : respectée tant qu'on est dans les temps.
     const respected = done >= expectedInWeekSoFar(h, logs, weekFrom, today);
     return { habitId: h.id, name: h.name, done, expected, respected, misses };

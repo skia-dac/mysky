@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { occurrencesInRange, type Occurrence } from '@/modules/academic';
-import { formatMoney, occurrencesBetween } from '@/modules/finance';
+import { formatMoney, dueItems } from '@/modules/finance';
 import { dayState, plannedEnd } from '@/modules/productivity';
 import type { NotificationPreferences } from '@/modules/identity';
 import type { TodayData } from '@/projections';
@@ -259,16 +259,12 @@ export function planReminders(
   }
 
   if (prefs.money !== false && data.money) {
-    const paid = new Set(
-      data.money.payments
-        .filter((p) => p.recurringId && p.occurrenceDate && p.kind === 'expense')
-        .map((p) => `${p.recurringId}|${p.occurrenceDate}`),
-    );
     for (const r of data.money.recurring) {
       const amount = formatMoney(r.amountMinor, r.currency);
       const time = r.time ?? '09:00';
-      for (const date of occurrencesBetween(r, today, until)) {
-        if (paid.has(`${r.id}|${date}`)) continue;
+      // Même règle « payé » que l'écran Argent.
+      for (const { date, paid } of dueItems([r], data.money.payments, today, until)) {
+        if (paid) continue;
         for (const minutes of r.reminders) {
           const at = new Date(atTime(date, time).getTime() - minutes * 60_000);
           if (!future(at)) continue;

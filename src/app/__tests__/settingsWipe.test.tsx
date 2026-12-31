@@ -102,7 +102,7 @@ async function pressWipe() {
 }
 
 const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options);
-const signedIn = { ...signedOut, enabled: true, userId: 'user-1', email: 'a@b.c' };
+const signedIn = { ...signedOut, enabled: true, consented: true, userId: 'user-1', email: 'a@b.c' };
 
 describe('Réglages › Supprimer toutes mes données (même parcours que Compte › Effacer ce téléphone)', () => {
   it('connecté : une confirmation, envoie d’abord, propose de réessayer, puis efface et déconnecte', async () => {

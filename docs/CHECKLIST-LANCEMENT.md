@@ -15,18 +15,20 @@ Ce que le code ne peut pas faire à ta place.
   $$);
   ```
 
+- [ ] Clés déclarées dans EAS (`docs/GUIDE-SUPABASE.md`, étape 9).
 - [ ] Région écrite dans `src/shared/legal.ts` (`serverRegion`), puis `npm run privacy:build`.
 
 ## Pages publiques
 
-- [ ] `docs/privacy/` et `docs/suppression-compte/` en ligne (par exemple GitHub Pages, dossier `/docs`). Attention : GitHub Pages publie **tout** le dossier `docs`, audits compris. Pour l'éviter, ne copie que ces deux dossiers sur un site.
+- [ ] Activer les pages : GitHub › Settings › Pages › Source : **GitHub Actions**. Le workflow `pages.yml` ne publie que `privacy` et `suppression-compte`, et refuse tant que la région est vide.
+- [ ] Adresses : `https://skia-dac.github.io/mysky/privacy/` et `https://skia-dac.github.io/mysky/suppression-compte/`.
 - [ ] Les deux adresses s'ouvrent sur un téléphone, sans connexion à un compte.
 
 ## Avocat (Cameroun, loi n° 2024/017)
 
 - [ ] Héberger hors du Cameroun : faut-il une autorisation préalable, et comment la demander ?
 - [ ] Formalités pour des données sensibles (poids, humeur) et financières.
-- [ ] Comptes de mineurs : l'accord des parents demandé dans le texte suffit-il ?
+- [ ] Comptes de mineurs : l'app demande l'accord d'un parent (nom et case à cocher sur le téléphone) avant tout envoi. Est-ce une preuve suffisante ? Faut-il une autorisation de l'Autorité pour leurs données sensibles (poids, humeur) ?
 - [ ] Les durées (12 mois pour les retours, 90 jours pour les erreurs) conviennent-elles ?
 
 La politique dit seulement que la loi « encadre » ces transferts. Elle n'affirme plus qu'ils sont conformes : ajoute-le seulement quand c'est confirmé.

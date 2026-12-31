@@ -1,4 +1,5 @@
 import { authErrorKey } from '../domain/auth';
+import { hasConsent } from '../domain/consent';
 import {
   AccountError,
   completeFromUrl,
@@ -48,6 +49,8 @@ const signUpInput = {
   confirm: 'motdepasse1',
 };
 
+const adult = { ageGroup: 'adult' as const, guardianName: '', guardianAgrees: false };
+
 beforeEach(() => jest.clearAllMocks());
 
 describe('inscription', () => {
@@ -56,7 +59,7 @@ describe('inscription', () => {
       data: { user: { id: 'u', identities: [] }, session: null },
       error: null,
     });
-    expect(await keyOf(signUp(signUpInput))).toBe('auth.error.emailTaken');
+    expect(await keyOf(signUp(signUpInput, adult))).toBe('auth.error.emailTaken');
   });
 
   it('nouveau compte : confirmation attendue tant qu’aucune session n’est ouverte', async () => {
@@ -64,12 +67,12 @@ describe('inscription', () => {
       data: { user: { id: 'u', identities: [{ id: 'i' }] }, session: null },
       error: null,
     });
-    expect(await signUp(signUpInput)).toEqual({ needsConfirmation: true });
+    expect(await signUp(signUpInput, adult)).toEqual({ needsConfirmation: true });
     mockAuth.signUp.mockResolvedValue({
       data: { user: { id: 'u', identities: [{ id: 'i' }] }, session: { access_token: 't' } },
       error: null,
     });
-    expect(await signUp(signUpInput)).toEqual({ needsConfirmation: false });
+    expect(await signUp(signUpInput, adult)).toEqual({ needsConfirmation: false });
   });
 
   it('erreur Supabase traduite en clé, jamais le message technique', async () => {
@@ -77,7 +80,39 @@ describe('inscription', () => {
       data: { user: null, session: null },
       error: { code: 'weak_password', status: 422, message: 'Password should be…' },
     });
-    expect(await keyOf(signUp(signUpInput))).toBe('auth.error.passwordWeak');
+    expect(await keyOf(signUp(signUpInput, adult))).toBe('auth.error.passwordWeak');
+  });
+});
+
+describe('âge et accord', () => {
+  const ok = { data: { user: { id: 'u', identities: [{ id: 'i' }] }, session: null }, error: null };
+
+  it('sans âge, ou mineur sans l’accord d’un parent : refusé avant tout envoi', async () => {
+    mockAuth.signUp.mockResolvedValue(ok);
+    const minor = { ageGroup: 'minor' as const, guardianName: 'Awa Ndi', guardianAgrees: false };
+    for (const consent of [
+      { ...adult, ageGroup: null },
+      minor,
+      { ...minor, guardianName: ' ', guardianAgrees: true },
+    ])
+      await expect(signUp(signUpInput, consent)).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(mockAuth.signUp).not.toHaveBeenCalled();
+  });
+
+  it('mineur avec accord : nom du parent gardé ; adulte : aucun nom gardé', async () => {
+    mockAuth.signUp.mockResolvedValue(ok);
+    await signUp(signUpInput, {
+      ageGroup: 'minor',
+      guardianName: ' Awa Ndi ',
+      guardianAgrees: true,
+    });
+    const minor = mockAuth.signUp.mock.calls[0][0].options.data;
+    expect(minor).toMatchObject({ age_group: 'minor', guardian_name: 'Awa Ndi' });
+    expect(hasConsent(minor)).toBe(true);
+    await signUp(signUpInput, { ...adult, guardianName: 'tapé puis changé d’avis' });
+    expect(mockAuth.signUp.mock.calls[1][0].options.data.guardian_name).toBeNull();
+    expect(hasConsent({})).toBe(false);
+    expect(hasConsent({ ...minor, guardian_name: null })).toBe(false);
   });
 });
 

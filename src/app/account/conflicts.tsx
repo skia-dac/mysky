@@ -71,8 +71,14 @@ export default function ConflictsScreen() {
   const ignore = (c: SyncConflict) =>
     run(async () => {
       const ok = await confirmDestructive(
-        t('conflicts.ignoreTitle'),
-        c.rejection ? t('conflicts.ignoreRejectedMessage') : t('conflicts.ignoreMessage'),
+        t(c.keptLocal ? 'conflicts.ignoreTitleOther' : 'conflicts.ignoreTitle'),
+        t(
+          c.rejection
+            ? 'conflicts.ignoreRejectedMessage'
+            : c.keptLocal
+              ? 'conflicts.ignoreMessageOther'
+              : 'conflicts.ignoreMessage',
+        ),
         t('conflicts.ignoreConfirm'),
       );
       if (ok) await ignoreConflict(db, c.id);
@@ -102,7 +108,13 @@ export default function ConflictsScreen() {
                   {formatDateTime(new Date(c.createdAt), labels.lang)}
                 </AppText>
                 <AppText variant="caption" color="muted">
-                  {c.rejection ? t('conflicts.rejected') : t('conflicts.replaced')}
+                  {t(
+                    c.rejection
+                      ? 'conflicts.rejected'
+                      : c.keptLocal
+                        ? 'conflicts.replacedOther'
+                        : 'conflicts.replaced',
+                  )}
                 </AppText>
                 {c.rejection ? (
                   <>
@@ -122,12 +134,12 @@ export default function ConflictsScreen() {
                         accessibilityLabel={[
                           t(`conflicts.field.${f.column}`, { defaultValue: f.column }),
                           t('conflicts.line', {
-                            label: t('conflicts.mine'),
+                            label: t(c.keptLocal ? 'conflicts.other' : 'conflicts.mine'),
                             value: display(f, f.local, f.localCurrency),
                           }),
                           c.server
                             ? t('conflicts.line', {
-                                label: t('conflicts.theirs'),
+                                label: t(c.keptLocal ? 'conflicts.keptHere' : 'conflicts.theirs'),
                                 value: display(f, f.server, f.serverCurrency),
                               })
                             : null,
@@ -143,14 +155,14 @@ export default function ConflictsScreen() {
                         </AppText>
                         <AppText variant="caption">
                           {t('conflicts.line', {
-                            label: t('conflicts.mine'),
+                            label: t(c.keptLocal ? 'conflicts.other' : 'conflicts.mine'),
                             value: display(f, f.local, f.localCurrency),
                           })}
                         </AppText>
                         {c.server ? (
                           <AppText variant="caption" color="muted">
                             {t('conflicts.line', {
-                              label: t('conflicts.theirs'),
+                              label: t(c.keptLocal ? 'conflicts.keptHere' : 'conflicts.theirs'),
                               value: display(f, f.server, f.serverCurrency),
                             })}
                           </AppText>
@@ -163,12 +175,20 @@ export default function ConflictsScreen() {
                   {/* Une modification refusée ne se renvoie pas à l'identique : seulement abandonner. */}
                   {canRestore(c) ? (
                     <TextButton
-                      label={t('conflicts.restore')}
+                      label={t(c.keptLocal ? 'conflicts.restoreOther' : 'conflicts.restore')}
                       onPress={() =>
                         void run(async () => {
                           const ok = await confirmAction(
-                            t('conflicts.restoreTitle'),
-                            t('conflicts.restoreMessage'),
+                            t(
+                              c.keptLocal
+                                ? 'conflicts.restoreTitleOther'
+                                : 'conflicts.restoreTitle',
+                            ),
+                            t(
+                              c.keptLocal
+                                ? 'conflicts.restoreMessageOther'
+                                : 'conflicts.restoreMessage',
+                            ),
                             t('conflicts.restoreConfirm'),
                           );
                           if (ok) await restoreConflict(db, c.id);

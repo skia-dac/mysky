@@ -31,6 +31,7 @@ const due = (r: Recurring, date: string, paid = false): DueItem => ({
   amountMinor: r.amountMinor,
   paid,
   transactionId: paid ? `tx-${r.id}-${date}` : null,
+  paidFor: paid ? date : null,
 });
 
 const tontine = recurring('t', 'Tontine des amis de la fac', {

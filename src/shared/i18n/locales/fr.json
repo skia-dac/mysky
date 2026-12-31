@@ -246,7 +246,10 @@
     "removeAttachmentTitle": "Retirer « {{name}} » ?",
     "removeAttachmentMessage": "Le fichier sera retiré de la note et effacé de ce téléphone.",
     "saveFailedDetail": "Rouvre-la pour vérifier ton texte.",
-    "attachmentCannotOpenDetail": "Aucune app de ce téléphone ne sait le lire."
+    "attachmentCannotOpenDetail": "Aucune app de ce téléphone ne sait le lire.",
+    "otherVersionSuffix": " (autre version)",
+    "otherVersionKept": "Note modifiée ailleurs",
+    "otherVersionKeptDetail": "L’autre version est gardée dans une copie."
   },
   "editor": {
     "heading": "Titre",
@@ -378,7 +381,8 @@
     "noExams": "Aucun examen dans cette session.",
     "noRevisions": "Aucune révision prévue.",
     "addExam": "Ajouter un examen",
-    "addRevision": "Ajouter une révision"
+    "addRevision": "Ajouter une révision",
+    "datesHint": "Les cours qui commencent ou finissent avec cet emploi du temps suivront ses nouvelles dates."
   },
   "courses": {
     "new": "Nouveau cours",
@@ -1144,7 +1148,7 @@
     },
     "data": {
       "title": "Les données que tu enregistres",
-      "body": "Tu choisis ce que tu enregistres dans MySky :\n\n• ton profil : prénom, nom, photo, établissement, filière, niveau et année (tout est facultatif sauf ce que tu veux afficher) ;\n• tes matières, emplois du temps, cours, vacances et jours sans cours ;\n• tes notes de cours et leurs pièces jointes (photos, documents) ;\n• tes devoirs, tâches, examens, notes obtenues et événements ;\n• tes sessions et séances de révision, tes habitudes, avec les raisons que tu notes quand une habitude n’est pas faite (facultatif), et ton journal d’humeur et d’énergie (facultatif) ;\n• ton suivi sportif, si tu l’actives sur une habitude : la durée de tes séances, ton poids et tes photos de progression (facultatif). Ces photos restent uniquement sur ton téléphone : elles ne sont jamais envoyées au serveur, même avec un compte ;\n• ton argent, si tu utilises l’onglet Argent : les dépenses et entrées que tu notes (montant, catégorie, date, note), tes charges fixes, tontines, objectifs d’épargne et prêts (avec le nom de la personne que tu indiques). MySky n’est relié à aucune banque ni à aucun compte Mobile Money : tout est saisi par toi ;\n• tes réglages.\n\nCes données sont enregistrées sur ton téléphone, dans l’espace privé de l’app, auquel les autres applications n’ont pas accès. Si tu as un compte, elles sont aussi copiées sur le serveur (voir « Compte et synchronisation »). Elles servent seulement à faire fonctionner MySky : afficher ta journée, ton calendrier, tes rappels, tes statistiques, et les retrouver sur tes appareils."
+      "body": "Tu choisis ce que tu enregistres dans MySky :\n\n• ton profil : prénom, nom, photo, établissement, filière, niveau et année (tout est facultatif sauf ce que tu veux afficher) ;\n• tes matières, emplois du temps, cours, vacances et jours sans cours ;\n• tes notes de cours et leurs pièces jointes (photos, documents) ;\n• tes devoirs, tâches, examens, notes obtenues et événements ;\n• tes sessions et séances de révision, tes habitudes, avec les raisons que tu notes quand une habitude n’est pas faite (facultatif), et ton journal d’humeur et d’énergie (facultatif) ;\n• ton suivi sportif, si tu l’actives sur une habitude : la durée de tes séances, ton poids et tes photos de progression (facultatif). Ces photos restent uniquement sur ton téléphone : elles ne sont jamais envoyées au serveur, même avec un compte ;\n• ton argent, si tu utilises l’onglet Argent : les dépenses et entrées que tu notes (montant, catégorie, date, note), tes charges fixes, tontines, objectifs d’épargne et prêts (avec le nom de la personne que tu indiques). MySky n’est relié à aucune banque ni à aucun compte Mobile Money : tout est saisi par toi ;\n• tes réglages. Avec un compte, la devise, le budget, les espaces, les semaines A / B, les rappels et l’accueil te suivent ; la langue, l’apparence et le verrouillage restent propres à chaque téléphone.\n\nCes données sont enregistrées sur ton téléphone, dans l’espace privé de l’app, auquel les autres applications n’ont pas accès. Si tu as un compte, elles sont aussi copiées sur le serveur (voir « Compte et synchronisation »). Elles servent seulement à faire fonctionner MySky : afficher ta journée, ton calendrier, tes rappels, tes statistiques, et les retrouver sur tes appareils."
     },
     "permissions": {
       "title": "Autorisations du téléphone",
@@ -1168,7 +1172,7 @@
     },
     "minors": {
       "title": "Élèves mineurs",
-      "body": "MySky peut être utilisée par des élèves mineurs, avec ou sans compte. Si tu es mineur, demande l’accord de tes parents ou de ton responsable légal avant de créer un compte, et parle-leur de ton utilisation de MySky."
+      "body": "MySky peut être utilisée sans compte par des élèves mineurs : les données restent alors sur le téléphone.\n\nPour créer un compte quand on a moins de 18 ans, l’accord d’un parent ou du responsable légal est obligatoire. L’app le demande avant tout envoi : le parent écrit son nom et accepte sur le téléphone. Sans cet accord, aucune donnée n’est envoyée.\n\nNous gardons avec le compte : la tranche d’âge (18 ans ou plus, ou moins), le nom du parent pour un mineur, et la date de l’accord. Nous ne demandons ni date de naissance ni pièce d’identité.\n\nUn parent peut retirer son accord à tout moment : en supprimant le compte dans l’app, ou en nous écrivant à {{email}}."
     },
     "rights": {
       "title": "Tes droits",
@@ -1176,7 +1180,7 @@
     },
     "account": {
       "title": "Compte et synchronisation",
-      "body": "Le compte est facultatif. Tu peux le créer avec ton adresse e-mail et un mot de passe, ou avec Apple ou Google.\n\n• Données du compte : ton adresse e-mail, ton prénom et ton nom si tu les donnes, et, avec Apple ou Google, l’identifiant que ce service nous transmet. Apple et Google ne reçoivent aucune de tes données MySky.\n• Données synchronisées : tout ce que tu enregistres dans l’app (voir « Les données que tu enregistres »), y compris tes pièces jointes et ta photo de profil.\n• Pourquoi : uniquement pour te connecter et retrouver tes données sur tes appareils. Base légale : ton consentement, donné en créant le compte, et que tu peux retirer en supprimant le compte.\n• Où : chez notre hébergeur Supabase, dans la région {{region}}. Les données peuvent donc être hébergées hors du Cameroun ; la loi n° 2024/017 encadre ce type de transfert.\n• Qui y a accès : toi seul depuis l’app. L’hébergeur agit pour notre compte et n’utilise pas tes données pour lui-même. Nous n’y accédons que si c’est nécessaire pour répondre à ta demande ou à une obligation légale.\n• Déconnexion : tu choisis de garder ou d’effacer la copie du téléphone ; les données restent sur ton compte."
+      "body": "Le compte est facultatif. Tu peux le créer avec ton adresse e-mail et un mot de passe, ou avec Apple ou Google.\n\n• Données du compte : ton adresse e-mail, ton prénom et ton nom si tu les donnes, et, avec Apple ou Google, l’identifiant que ce service nous transmet. Apple et Google ne reçoivent aucune de tes données MySky.\n• Âge et accord : la tranche d’âge, la date de ton accord et, pour un mineur, le nom du parent (voir « Élèves mineurs »).\n• Données synchronisées : tout ce que tu enregistres dans l’app (voir « Les données que tu enregistres »), y compris tes pièces jointes et ta photo de profil.\n• Pourquoi : uniquement pour te connecter et retrouver tes données sur tes appareils. Base légale : ton consentement, donné en créant le compte, et que tu peux retirer en supprimant le compte.\n• Où : chez notre hébergeur Supabase, dans la région {{region}}. Les données peuvent donc être hébergées hors du Cameroun ; la loi n° 2024/017 encadre ce type de transfert.\n• Qui y a accès : toi seul depuis l’app. L’hébergeur agit pour notre compte et n’utilise pas tes données pour lui-même. Nous n’y accédons que si c’est nécessaire pour répondre à ta demande ou à une obligation légale.\n• Déconnexion : tu choisis de garder ou d’effacer la copie du téléphone ; les données restent sur ton compte."
     },
     "feedback": {
       "title": "Donner mon avis",
@@ -1925,7 +1929,7 @@
     "badge_one": "{{count}} conflit à régler",
     "badge_other": "{{count}} conflits à régler",
     "title": "Conflits de synchronisation",
-    "intro": "Ces modifications faites sur ce téléphone ont été remplacées par une version plus récente d’un autre appareil, ou refusées par le serveur. Rien n’est perdu : tu choisis.",
+    "intro": "Le même élément a été modifié sur deux appareils, ou une modification a été refusée par le serveur. La plus récente a été gardée, l’autre est ici : tu choisis.",
     "empty": "Aucun conflit en attente",
     "replaced": "Remplacée par la version d’un autre appareil",
     "rejected": "Refusée par le serveur",
@@ -2005,7 +2009,15 @@
     },
     "line": "{{label}} : {{value}}",
     "newToastDetail": "Choisis la version à garder.",
-    "restoreConfirm": "Restaurer"
+    "restoreConfirm": "Restaurer",
+    "other": "Version de l’autre appareil",
+    "keptHere": "Version gardée (ce téléphone)",
+    "replacedOther": "Remplacée par la version de ce téléphone",
+    "restoreOther": "Reprendre cette version",
+    "restoreTitleOther": "Reprendre cette version ?",
+    "restoreMessageOther": "La version actuelle sera remplacée par celle de l’autre appareil, puis envoyée au serveur.",
+    "ignoreTitleOther": "Abandonner cette version ?",
+    "ignoreMessageOther": "La version de l’autre appareil sera abandonnée définitivement ; celle de ce téléphone reste."
   },
   "feedback": {
     "title": "Donner mon avis",
@@ -2140,5 +2152,19 @@
   "errorReports": {
     "enable": "Envoyer les rapports d’erreur",
     "enableHint": "Aide à corriger les plantages. Jamais tes notes, tes montants ni ton nom."
+  },
+  "consent": {
+    "title": "Avant de sauvegarder tes données",
+    "intro": "Ton compte garde une copie de tes données sur le serveur de MySky, y compris l’argent, l’humeur et le poids si tu les notes. Il nous faut ton accord.",
+    "age": "Ton âge",
+    "adult": "18 ans ou plus",
+    "minor": "Moins de 18 ans",
+    "ageRequired": "Choisis ta tranche d’âge.",
+    "guardianIntro": "Donne ton téléphone à ton parent ou à ton responsable légal : c’est à lui de remplir la suite.",
+    "guardianName": "Nom du parent ou responsable légal",
+    "guardianAgrees": "Je suis son parent ou son responsable légal. J’ai pu lire la politique de confidentialité et j’accepte que MySky garde ses données sur son compte.",
+    "guardianRequired": "L’accord d’un parent ou responsable légal est obligatoire.",
+    "accept": "Accepter et continuer",
+    "decline": "Refuser et me déconnecter"
   }
 }

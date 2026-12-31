@@ -20,6 +20,7 @@ import { addDaysIso, toIsoDate } from '@/shared/dates';
 import { useDb } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
 import {
+  AppText,
   confirmDestructive,
   DateTimeField,
   FormScreen,
@@ -125,6 +126,11 @@ export default function TimetableFormScreen() {
         onChange={(v) => set({ validUntil: v ?? today })}
         error={errors.validUntil}
       />
+      {id && form.kind === 'courses' ? (
+        <AppText variant="caption" color="muted">
+          {t('timetables.datesHint')}
+        </AppText>
+      ) : null}
     </FormScreen>
   );
 }

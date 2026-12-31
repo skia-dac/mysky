@@ -61,7 +61,7 @@ export function DueList({ overview: o, input, current, today, lang }: Props) {
     payDue(db, d.recurring.id, d.date, current ? today : d.date).then(
       () =>
         showUndoToast({ title: t('money.paidToast'), detail: d.recurring.name }, () =>
-          unpayDue(db, d.recurring.id, d.date),
+          unpayDue(db, d.recurring.id, d.paidFor ?? d.date),
         ),
       (e: unknown) => {
         if (late) forgetPaidLate(input.range.from, dueKey(d));
@@ -72,12 +72,13 @@ export function DueList({ overview: o, input, current, today, lang }: Props) {
 
   const unpay = (d: DueItem) => {
     // Décocher supprime la dépense : « Annuler » la recrée telle quelle (même date, même montant).
-    const paidTx = input.transactions.find((x) => x.id === d.transactionId);
-    unpayDue(db, d.recurring.id, d.date).then(
+    const paidTx = (input.duePayments ?? input.transactions).find((x) => x.id === d.transactionId);
+    const due = d.paidFor ?? d.date;
+    unpayDue(db, d.recurring.id, due).then(
       () =>
         showUndoToast(
           { title: t('money.unpaidToast'), detail: d.recurring.name },
-          () => payDue(db, d.recurring.id, d.date, paidTx?.date ?? d.date, paidTx?.amountMinor),
+          () => payDue(db, d.recurring.id, due, paidTx?.date ?? due, paidTx?.amountMinor),
           { tone: 'info' },
         ),
       (e: unknown) => showError(userMessageKey(e)),

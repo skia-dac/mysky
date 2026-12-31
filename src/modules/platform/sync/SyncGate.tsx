@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
-import { useAuth } from '@/modules/identity';
+import { SYNCED_SETTING_TABLES, useAuth } from '@/modules/identity';
 import { SYNCED_TABLES, subscribeToChanges, useDb } from '@/shared/db';
 
 import { cancelSyncRetry, runSync } from './runner';
@@ -27,7 +27,7 @@ export function SyncGate({ ready }: { ready: boolean }) {
       timer.current = setTimeout(now, AFTER_CHANGE_MS);
     };
     now();
-    const watched = new Set<string>(SYNCED_TABLES);
+    const watched = new Set<string>([...SYNCED_TABLES, ...SYNCED_SETTING_TABLES]);
     const unsubscribe = subscribeToChanges((tables) => {
       for (const t of tables) if (watched.has(t)) return soon();
     });

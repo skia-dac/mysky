@@ -21,6 +21,7 @@ create table if not exists public.profiles (
   field text,
   level text,
   academic_year text,
+  preferences text,
   server_updated_at timestamptz not null default clock_timestamp()
 );
 alter table public.profiles
@@ -36,6 +37,7 @@ alter table public.profiles
   add column if not exists field text,
   add column if not exists level text,
   add column if not exists academic_year text,
+  add column if not exists preferences text,
   add column if not exists server_updated_at timestamptz not null default clock_timestamp();
 create index if not exists profiles_sync_idx on public.profiles (user_id, server_updated_at);
 alter table public.profiles enable row level security;

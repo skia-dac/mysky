@@ -19,7 +19,7 @@ import {
   type PersonalEvent,
 } from '@/modules/productivity';
 import { getActiveSpaces, getRotationAnchor, getWeekStart } from '@/modules/identity';
-import { listRecurring, listTransactions } from '@/modules/finance';
+import { DUE_MATCH_DAYS, listDuePayments, listRecurring } from '@/modules/finance';
 import { addDaysIso, toIsoDate, type IsoDate } from '@/shared/dates';
 import { settingTable, useSharedLiveQuery, type Db, type LiveResult } from '@/shared/db';
 import type { ActiveSpaces } from '@/shared/spaces';
@@ -137,9 +137,13 @@ const loadMoney = async (db: Db) => {
   const today = toIsoDate(new Date());
   const [recurring, payments] = await Promise.all([
     listRecurring(db),
-    listTransactions(db, { from: addDaysIso(today, -7), to: addDaysIso(today, 62) }),
+    // Par échéance : une charge payée très en avance ne doit plus être rappelée.
+    listDuePayments(db, {
+      from: addDaysIso(today, -DUE_MATCH_DAYS),
+      to: addDaysIso(today, 62 + DUE_MATCH_DAYS),
+    }),
   ]);
-  return { recurring, payments: payments.filter((p) => p.recurringId !== null) };
+  return { recurring, payments };
 };
 
 type Parts = {

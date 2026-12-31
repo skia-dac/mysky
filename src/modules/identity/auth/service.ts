@@ -16,7 +16,8 @@ import {
   type SignInInput,
   type SignUpInput,
 } from '../domain/auth';
-import { getSupabase } from './client';
+import { consentMetadata, consentSchema, type ConsentInput } from '../domain/consent';
+import { forgetLocalSession, getSupabase } from './client';
 
 /** Erreur de compte : `message` est directement la clé de traduction à afficher. */
 export class AccountError extends AppError {
@@ -53,20 +54,35 @@ export async function signIn(input: SignInInput): Promise<void> {
 }
 
 /** Crée le compte. Retourne `needsConfirmation` si Supabase attend la confirmation de l'e-mail. */
-export async function signUp(input: SignUpInput): Promise<{ needsConfirmation: boolean }> {
+export async function signUp(
+  input: SignUpInput,
+  consent: ConsentInput,
+): Promise<{ needsConfirmation: boolean }> {
+  // L'accord d'abord : aucune adresse n'est envoyée tant qu'il manque.
+  const c = parseInput(consentSchema, consent);
   const v = parseInput(signUpSchema, input);
   const { data, error } = await requireClient().auth.signUp({
     email: v.email,
     password: v.password,
     // Prénom et nom ne partent pas en `user_metadata` : le profil est synchronisé comme le reste
     // (voir workflows/fillProfileFromSignUp, qui lit le formulaire, pas les métadonnées).
-    options: { emailRedirectTo: redirectUrl('auth/callback') },
+    options: {
+      emailRedirectTo: redirectUrl('auth/callback'),
+      data: consentMetadata(c, new Date()),
+    },
   });
   if (error) fail(error, 'signUp');
   // Adresse déjà utilisée : Supabase répond sans erreur mais avec une liste d'identités vide.
   if (data.user && data.user.identities && data.user.identities.length === 0)
     throw new AccountError('auth.error.emailTaken');
   return { needsConfirmation: !data.session };
+}
+
+/** Accord donné après coup : compte créé avec Google ou Apple, ou avant cette étape. */
+export async function saveConsent(consent: ConsentInput): Promise<void> {
+  const c = parseInput(consentSchema, consent);
+  const { error } = await requireClient().auth.updateUser({ data: consentMetadata(c, new Date()) });
+  if (error) fail(error, 'consent');
 }
 
 export async function sendPasswordReset(email: string): Promise<void> {
@@ -115,6 +131,15 @@ export async function signInWithProvider(provider: OAuthProvider): Promise<boole
 }
 
 let explicitSignOut = false;
+const signedOutListeners = new Set<() => void>();
+
+/** Prévenu après chaque déconnexion voulue, même quand supabase-js n'émet aucun événement. */
+export function onSignedOut(listener: () => void): () => void {
+  signedOutListeners.add(listener);
+  return () => void signedOutListeners.delete(listener);
+}
+
+const notifySignedOut = () => signedOutListeners.forEach((l) => l());
 
 /**
  * Vrai (une seule fois) si la dernière déconnexion vient d'un `signOut()` de l'app : AuthProvider
@@ -132,7 +157,13 @@ export async function signOut(): Promise<void> {
   if (!c) return;
   explicitSignOut = true;
   const { error } = await c.auth.signOut({ scope: 'local' });
-  if (error) logger.warn('Déconnexion incomplète', { where: 'signOut' });
+  if (error) {
+    // Hors ligne avec un jeton expiré, supabase-js rend une erreur AVANT d'effacer la session : le
+    // téléphone resterait relié au compte. On l'efface nous-mêmes ; un échec ici remonte.
+    logger.warn('Déconnexion incomplète', { where: 'signOut' });
+    await forgetLocalSession();
+  }
+  notifySignedOut();
 }
 
 /** Supprime le compte sur le serveur (données et fichiers), via la fonction serveur delete-account. */
