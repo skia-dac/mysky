@@ -1,0 +1,31 @@
+# JAMAIS LANCÉ. Voir .maestro/README.md.
+appId: com.skiadac.mysky
+name: Ajouter une tâche, fermer, rouvrir
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: Bienvenue dans MySky
+    timeout: 20000
+- scrollUntilVisible:
+    element: Suivant
+- tapOn: Suivant
+- scrollUntilVisible:
+    element: Suivant
+- tapOn: Suivant
+- scrollUntilVisible:
+    element: Noter ma première tâche.*
+- tapOn: Noter ma première tâche.*
+- tapOn: Ex. Acheter le livre
+# Sans accent : la saisie de Maestro sur Android ne les accepte pas toujours.
+- inputText: Tache de test Maestro
+- hideKeyboard
+- tapOn: Enregistrer la tâche
+- extendedWaitUntil:
+    visible: .*Tache de test Maestro.*
+    timeout: 10000
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: .*Tache de test Maestro.*
+    timeout: 20000

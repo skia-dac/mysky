@@ -285,6 +285,7 @@ The date of the last update is shown at the top. If this policy changes in an im
 | Donnée dans MySky | Google Play › Data safety | App Store › App Privacy |
 |---|---|---|
 | E-mail, prénom, nom, identifiant du compte | Email address, Name, User IDs | Contact Info (Email Address, Name), Identifiers (User ID) |
+| **Accord** : tranche d'âge (18 ans ou plus, ou moins), nom du parent pour un mineur, date | Personal info › Name, **Other info** | Contact Info › Name, **Other Data** |
 | **Argent** : dépenses, revenus, prêts, épargne, tontines | **Financial info › Other financial info** | **Financial Info › Other Financial Info** |
 | **Poids, humeur, énergie** | **Health and fitness › Health info** | **Health & Fitness › Health** |
 | **Séances de sport** : durée, habitudes | **Health and fitness › Fitness info** | **Health & Fitness › Fitness** |

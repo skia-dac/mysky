@@ -4,6 +4,7 @@
 //   node scripts/backup.mjs --ouvrir <copie> <dossier vide hors du dépôt>
 // Les secrets viennent seulement de l'environnement, et ne sont jamais affichés. Rien n'est écrit
 // en clair pendant la copie ; --ouvrir écrit les données en clair, pour une restauration.
+import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from 'node:crypto';
 import {

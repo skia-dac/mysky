@@ -1,0 +1,27 @@
+# JAMAIS LANCÉ. Voir .maestro/README.md. Android seulement (mode avion).
+appId: com.skiadac.mysky
+name: Premier lancement hors connexion
+onFlowComplete:
+  - setAirplaneMode: disabled
+---
+- setAirplaneMode: enabled
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: Bienvenue dans MySky
+    timeout: 20000
+- scrollUntilVisible:
+    element: Suivant
+- tapOn: Suivant
+- assertVisible: Tu utilises MySky pour…
+- scrollUntilVisible:
+    element: Suivant
+- tapOn: Suivant
+- scrollUntilVisible:
+    element: Commencer
+- tapOn: Commencer
+- extendedWaitUntil:
+    visible: Carnet
+    timeout: 10000
+- assertVisible: Calendrier
+- assertNotVisible: Réessayer
