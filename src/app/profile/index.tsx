@@ -1,4 +1,3 @@
-import Constants from 'expo-constants';
 import { router, Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
@@ -9,6 +8,7 @@ import { useProfile } from '@/hooks/useProfile';
 import { useSubjects } from '@/hooks/useSubjects';
 import { fullName, initials, useAuth } from '@/modules/identity';
 import { attachmentUri, FEEDBACK_TABLE, feedbackCounts } from '@/modules/platform';
+import { appVersion } from '@/shared/appVersion';
 import { useLiveQuery } from '@/shared/db';
 import { Image } from 'expo-image';
 import { ScrollView, View } from 'react-native';
@@ -241,7 +241,7 @@ export default function ProfileScreen() {
       </Card>
 
       <AppText variant="caption" color="muted" style={{ textAlign: 'center' }}>
-        {t('profile.version', { version: Constants.expoConfig?.version ?? '' })}
+        {t('profile.version', { version: appVersion() })}
       </AppText>
     </ScrollView>
   );

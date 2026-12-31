@@ -24,6 +24,7 @@ import {
   confirmDestructive,
   showError,
   useInputProps,
+  useLargeText,
   Tappable,
 } from '@/shared/ui';
 
@@ -33,6 +34,7 @@ export function SubtaskList({ kind, workId }: { kind: WorkKind; workId: string }
   const db = useDb();
   const { colors, spacing, radius, text } = useTheme();
   const inputProps = useInputProps();
+  const large = useLargeText();
   const list = useLiveQuery(
     (d) => listSubtasks(d, kind, workId),
     ['work_subtasks'],
@@ -69,9 +71,13 @@ export function SubtaskList({ kind, workId }: { kind: WorkKind; workId: string }
     <Tappable
       accessibilityRole="button"
       accessibilityLabel={label}
-      hitSlop={6}
       onPress={onPress}
-      style={{ width: 32, height: minTouchSize, alignItems: 'center', justifyContent: 'center' }}
+      style={{
+        width: minTouchSize,
+        height: minTouchSize,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
     >
       <Feather name={name} size={18} color={colors.muted} />
     </Tappable>
@@ -87,26 +93,47 @@ export function SubtaskList({ kind, workId }: { kind: WorkKind; workId: string }
           </AppText>
         ) : null}
       </View>
+      {/* Écran étroit ou très grand texte : les boutons passent sous le titre. */}
       {items.map((s, i) => (
-        <View key={s.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Checkbox
-            checked={s.done}
-            accessibilityLabel={s.title}
-            onToggle={() => setSubtaskDone(db, s.id, !s.done).catch(fail)}
-          />
-          <AppText
-            color={s.done ? 'muted' : 'text'}
-            style={[{ flex: 1 }, s.done ? { textDecorationLine: 'line-through' } : null]}
+        <View
+          key={s.id}
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+          }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              flexGrow: 1,
+              flexShrink: 1,
+              flexBasis: large ? '100%' : 140,
+            }}
           >
-            {s.title}
-          </AppText>
-          {i > 0
-            ? icon('arrow-up', t('subtasks.up'), () => moveSubtask(db, s.id, -1).catch(fail))
-            : null}
-          {i < items.length - 1
-            ? icon('arrow-down', t('subtasks.down'), () => moveSubtask(db, s.id, 1).catch(fail))
-            : null}
-          {icon('x', t('subtasks.remove'), () => void remove(s.id, s.title))}
+            <Checkbox
+              checked={s.done}
+              accessibilityLabel={s.title}
+              onToggle={() => setSubtaskDone(db, s.id, !s.done).catch(fail)}
+            />
+            <AppText
+              color={s.done ? 'muted' : 'text'}
+              style={[{ flex: 1 }, s.done ? { textDecorationLine: 'line-through' } : null]}
+            >
+              {s.title}
+            </AppText>
+          </View>
+          <View style={{ flexDirection: 'row' }}>
+            {i > 0
+              ? icon('arrow-up', t('subtasks.up'), () => moveSubtask(db, s.id, -1).catch(fail))
+              : null}
+            {i < items.length - 1
+              ? icon('arrow-down', t('subtasks.down'), () => moveSubtask(db, s.id, 1).catch(fail))
+              : null}
+            {icon('x', t('subtasks.remove'), () => void remove(s.id, s.title))}
+          </View>
         </View>
       ))}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>

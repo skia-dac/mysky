@@ -64,15 +64,15 @@ export function scaledTextVariants(scale: TextScale) {
   return out;
 }
 
-/** Taille minimale d'une zone touchable (accessibilité). */
-export const minTouchSize = 44;
+/** Taille minimale d'une zone touchable : 48 (Android), au-dessus des 44 pt d'Apple. */
+export const minTouchSize = 48;
 
-/** Grossissement maximal des titres et des étiquettes (réglage d'accessibilité du téléphone). */
+/** Grossissement maximal d'une étiquette posée dans une boîte étroite (heures de la semaine). */
 export const maxFontSizeMultiplier = 1.6;
 
 /**
- * Grossissement maximal du texte courant et des saisies : 200 % au moins (WCAG 1.4.4). Les lignes
- * passent alors à la ligne au lieu de couper l'information.
+ * Grossissement maximal du texte courant, des saisies, des titres de section et des étiquettes :
+ * 200 %. Les lignes passent alors à la ligne au lieu de couper l'information.
  */
 export const bodyMaxFontSizeMultiplier = 2;
 
@@ -85,12 +85,12 @@ export const variantMaxFontSizeMultiplier: Record<TextVariant, number> = {
   display: 1.3,
   title: 1.4,
   headline: 1.4,
-  heading: maxFontSizeMultiplier,
+  heading: bodyMaxFontSizeMultiplier,
   body: bodyMaxFontSizeMultiplier,
   bodyStrong: bodyMaxFontSizeMultiplier,
   input: bodyMaxFontSizeMultiplier,
   caption: bodyMaxFontSizeMultiplier,
-  label: maxFontSizeMultiplier,
+  label: bodyMaxFontSizeMultiplier,
 };
 
 /** Opacité d'un élément sous le doigt (iOS ; Android montre l'onde Material). */

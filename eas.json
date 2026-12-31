@@ -25,6 +25,12 @@
       },
       "environment": "preview"
     },
+    "preview-r8": {
+      "extends": "preview",
+      "env": {
+        "MYSKY_R8": "1"
+      }
+    },
     "production": {
       "autoIncrement": true,
       "environment": "production"

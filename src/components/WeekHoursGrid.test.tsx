@@ -133,11 +133,11 @@ describe('vue heures : toucher, repères et lâcher', () => {
     jest.useRealTimers();
   });
 
-  it('un petit bloc garde une zone de toucher de 44 pt sans changer l’échelle', () => {
-    expect(blockHitSlop(46, 18, true)).toEqual({ top: 13, bottom: 13, left: 0, right: 0 });
+  it('un petit bloc garde une zone de toucher de 48 pt sans changer l’échelle', () => {
+    expect(blockHitSlop(48, 18, true)).toEqual({ top: 15, bottom: 15, left: 0, right: 0 });
     // À côté d'un autre bloc : rien sur les côtés, pour ne pas lui prendre sa surface.
-    expect(blockHitSlop(21, 18, false)).toEqual({ top: 13, bottom: 13, left: 0, right: 0 });
-    expect(blockHitSlop(40, 50, true)).toEqual({ top: 0, bottom: 0, left: 2, right: 2 });
+    expect(blockHitSlop(21, 18, false)).toEqual({ top: 15, bottom: 15, left: 0, right: 0 });
+    expect(blockHitSlop(40, 50, true)).toEqual({ top: 0, bottom: 0, left: 4, right: 4 });
   });
 
   it('clés stables : l’élément, pas son rang ; doublons distingués', () => {
@@ -146,17 +146,20 @@ describe('vue heures : toucher, repères et lâcher', () => {
     expect(blockKeys([event, event])).toEqual(['e-e', 'e-e#1']);
   });
 
-  it('heures du bord traduites, pastilles « toute la journée » de 44 pt', async () => {
+  it('heures du bord traduites, pastilles « toute la journée » de 48 pt', async () => {
     const allDay: CalendarItem = {
       kind: 'event',
       sortTime: '',
       event: { id: 'j', title: 'Salon', startTime: null, endTime: null } as PersonalEvent,
     };
     await renderGrid([event, allDay]);
-    expect(screen.getByText(i18n.t('calendar.hourMark', { hour: 10 }))).toBeTruthy();
+    // Colonne étroite : l'heure grossit moins que les autres étiquettes.
+    expect(
+      screen.getByText(i18n.t('calendar.hourMark', { hour: 10 })).props.maxFontSizeMultiplier,
+    ).toBe(1.6);
     expect(screen.queryByText('10h')).toBeNull();
     const chip = screen.getByRole('button', { name: 'Salon' });
-    expect(StyleSheet.flatten(chip.props.style).minHeight).toBeGreaterThanOrEqual(44);
+    expect(StyleSheet.flatten(chip.props.style).minHeight).toBeGreaterThanOrEqual(48);
   });
 
   const drag = (id: string, translationY: number) =>

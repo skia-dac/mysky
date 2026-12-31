@@ -20,6 +20,7 @@ Statut au **26 septembre 2026** : **MVP complet, audits A → F faits**, en atte
 - Brancher Supabase (comptes et sauvegarde sur le compte), pas à pas sous Windows : [`docs/GUIDE-SUPABASE.md`](docs/GUIDE-SUPABASE.md)
 - Tests sur téléphone (Expo Go ou build de développement) : [`docs/CHECKLIST-APPAREIL.md`](docs/CHECKLIST-APPAREIL.md)
 - Avant le lancement public (SMTP, pages web, avocat, stores) : [docs/CHECKLIST-LANCEMENT.md](docs/CHECKLIST-LANCEMENT.md)
+- Après le lancement (fuite de données, incidents, copies et restauration, support) : [docs/EXPLOITATION.md](docs/EXPLOITATION.md)
 - Idées pour la version 2 : [`docs/VERSION_2.md`](docs/VERSION_2.md)
 - Politique de confidentialité (texte de l’app et de la page publique pour les stores) : [`docs/PRIVACY_POLICY.md`](docs/PRIVACY_POLICY.md). Nom de l’éditeur et e-mail de contact à remplir dans `src/shared/legal.ts`.
 - Maquettes : https://claude.ai/artifact/BXWQxZyRPWzu9KNHhb2n5K

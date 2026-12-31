@@ -45,12 +45,13 @@ export function DayOfMonthPicker({ value, onChange, accessibilityLabel, dayLabel
               }}
               borderless
               style={{
-                minWidth: minTouchSize,
+                // 7 colonnes sur 360 pt : environ 45 pt de large, sans déborder sur la voisine.
+                width: '100%',
+                maxWidth: minTouchSize,
                 minHeight: minTouchSize,
                 borderRadius: minTouchSize / 2,
                 alignItems: 'center',
                 justifyContent: 'center',
-                paddingHorizontal: spacing.xs,
                 backgroundColor: selected ? colors.primary : 'transparent',
               }}
             >

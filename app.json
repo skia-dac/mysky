@@ -2,13 +2,40 @@
   "expo": {
     "name": "MySky",
     "slug": "mysky",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
+    "locales": {
+      "fr": {
+        "ios": {
+          "NSPhotoLibraryUsageDescription": "MySky accède à tes photos pour les joindre à tes notes ou à ton suivi sportif.",
+          "NSCameraUsageDescription": "MySky utilise l’appareil photo pour tes notes et tes photos de progression (elles restent sur ton téléphone).",
+          "NSFaceIDUsageDescription": "MySky utilise Face ID pour déverrouiller l’application."
+        }
+      },
+      "en": {
+        "ios": {
+          "NSPhotoLibraryUsageDescription": "MySky uses your photos to attach them to your notes or your sport tracking.",
+          "NSCameraUsageDescription": "MySky uses the camera for your notes and your progress photos (progress photos stay on your phone).",
+          "NSFaceIDUsageDescription": "MySky uses Face ID to unlock the app."
+        }
+      }
+    },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.skiadac.mysky"
+      "bundleIdentifier": "com.skiadac.mysky",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "privacyManifests": {
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": ["CA92.1", "1C8F.1"]
+          }
+        ]
+      }
     },
     "android": {
       "package": "com.skiadac.mysky",
@@ -49,7 +76,9 @@
             "deploymentTarget": "16.4"
           },
           "android": {
-            "minSdkVersion": 26
+            "minSdkVersion": 26,
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36
           }
         }
       ],
@@ -271,7 +300,7 @@
               "targetCellWidth": 4,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 10800000
             },
             {
               "name": "Subject",
@@ -305,7 +334,7 @@
               "targetCellWidth": 4,
               "targetCellHeight": 1,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 10800000
             },
             {
               "name": "Grades",
@@ -316,7 +345,7 @@
               "targetCellWidth": 2,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 10800000
             },
             {
               "name": "Month",
@@ -327,7 +356,7 @@
               "targetCellWidth": 4,
               "targetCellHeight": 4,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 10800000
             },
             {
               "name": "Habits",
@@ -371,7 +400,7 @@
               "targetCellWidth": 2,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 10800000
             },
             {
               "name": "Progress",
@@ -382,7 +411,7 @@
               "targetCellWidth": 4,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
-              "updatePeriodMillis": 1800000
+              "updatePeriodMillis": 10800000
             }
           ]
         }

@@ -1,7 +1,8 @@
+import Feather from '@expo/vector-icons/Feather';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 
 import { goBack } from '@/components/navigation';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
 
@@ -55,6 +56,14 @@ const STATE_COLORS: Record<DayState, [keyof ColorTokens, keyof ColorTokens]> = {
   excused: ['border', 'muted'],
   pending: ['surface', 'text'],
   off: ['background', 'muted'],
+};
+
+/** Une icône par état noté : la couleur seule ne se voit pas par tout le monde. */
+const STATE_ICONS: Partial<Record<DayState, ComponentProps<typeof Feather>['name']>> = {
+  done: 'check',
+  partial: 'minus',
+  missed: 'x',
+  excused: 'slash',
 };
 
 function monthCells(month: IsoDate, weekStart: number): IsoDate[] {
@@ -228,6 +237,7 @@ export default function HabitDetailScreen() {
             {cells.slice(r * 7, r * 7 + 7).map((d) => {
               const state = dayState(habit, logs, d, today);
               const [bg, fg] = STATE_COLORS[state];
+              const icon = STATE_ICONS[state];
               const inMonth = d.slice(0, 7) === month.slice(0, 7);
               const future = d > today;
               return (
@@ -239,7 +249,7 @@ export default function HabitDetailScreen() {
                   onPress={() => setSheetDay(d)}
                   style={{
                     flex: 1,
-                    minHeight: minTouchSize - 6,
+                    minHeight: minTouchSize,
                     borderRadius: radius.sm,
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -252,6 +262,9 @@ export default function HabitDetailScreen() {
                   <AppText variant="caption" color={fg}>
                     {String(fromIsoDate(d).getDate())}
                   </AppText>
+                  {icon ? (
+                    <Feather testID={`day-${d}-${icon}`} name={icon} size={12} color={colors[fg]} />
+                  ) : null}
                 </Tappable>
               );
             })}

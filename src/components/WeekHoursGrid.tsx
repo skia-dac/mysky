@@ -17,7 +17,7 @@ import {
   type TimedBlock,
 } from '@/projections';
 import { addDaysIso, isoWeekday, minutesToTime, type IsoDate } from '@/shared/dates';
-import { minTouchSize, useTheme } from '@/shared/theme';
+import { maxFontSizeMultiplier, minTouchSize, useTheme } from '@/shared/theme';
 import { AppText, Tappable } from '@/shared/ui';
 
 import { calendarItemKey } from './CalendarItemRow';
@@ -28,7 +28,7 @@ const GUTTER = 36;
 export const DROP_FALLBACK_MS = 1500;
 
 /**
- * Marge de toucher autour d'un bloc pour atteindre 44 pt sans changer l'échelle des heures :
+ * Marge de toucher autour d'un bloc pour atteindre `minTouchSize` sans changer l'échelle des heures :
  * en hauteur toujours ; en largeur seulement s'il est seul sur sa colonne (une voisine sinon
  * perdrait une partie de sa surface).
  */
@@ -197,6 +197,8 @@ export function WeekHoursGrid({ weekStart, today, days, subjects, onOpen, onMove
               key={i}
               variant="label"
               color="muted"
+              // Colonne de 36 pt : au-delà, « 10 h » déborde sur les cours.
+              maxFontSizeMultiplier={maxFontSizeMultiplier}
               style={{ position: 'absolute', top: i * HOUR_HEIGHT - 6, right: 6 }}
             >
               {t('calendar.hourMark', { hour: hours.from + i })}
@@ -314,7 +316,7 @@ type BlockProps = {
   width: number;
   top: number;
   height: number;
-  /** Zone de toucher autour du bloc (44 pt au moins, voir `blockHitSlop`). */
+  /** Zone de toucher autour du bloc (voir `blockHitSlop`). */
   hitSlop: { top: number; bottom: number; left: number; right: number };
   /** Identifiant des gestes du bloc (tests). */
   gestureId: string;
