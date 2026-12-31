@@ -7,7 +7,7 @@ import type { Db } from '@/shared/db';
 import { i18n } from '@/shared/i18n';
 import { createTestDb } from '@/test/memoryDb';
 
-import RootLayout from '../_layout';
+import RootLayout, { ErrorBoundary } from '../_layout';
 
 let mockDb: Db & { close(): void };
 /** Ce que les widgets reçoivent : espaces actifs et thème de l'app. */
@@ -15,6 +15,7 @@ const mockWidgetProps: { personal: boolean; study: boolean; scheme: string }[] =
 /** Options des écrans déclarés dans la pile racine. */
 const mockScreens: { name: string; options?: Record<string, unknown> }[] = [];
 
+jest.mock('expo', () => ({ ...jest.requireActual('expo'), reloadAppAsync: jest.fn() }));
 jest.mock('expo-font', () => ({ useFonts: () => [true, null] }));
 jest.mock('expo-splash-screen', () => ({
   preventAutoHideAsync: jest.fn(async () => undefined),
@@ -112,5 +113,21 @@ describe('layout racine', () => {
     await render(headerRight());
     await fireEvent.press(screen.getByText('Fermer'));
     expect(router.back).toHaveBeenCalled();
+  });
+
+  it('écran de secours seulement si le fichier de la base est abîmé', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const retry = jest.fn(async () => undefined);
+    const show = (message: string) =>
+      render(<ErrorBoundary error={new Error(message)} retry={retry} />);
+
+    await show('Error code 11: database disk image is malformed');
+    expect(screen.getByText(i18n.t('recovery.title'))).toBeTruthy();
+    expect(screen.getByRole('button', { name: i18n.t('recovery.fromZero') })).toBeTruthy();
+
+    await show('Base locale en version 99, app en version 20.');
+    expect(screen.queryByText(i18n.t('recovery.title'))).toBeNull();
+    expect(screen.getByText(i18n.t('errors.generic'))).toBeTruthy();
+    jest.restoreAllMocks();
   });
 });

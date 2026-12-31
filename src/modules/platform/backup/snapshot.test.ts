@@ -1,6 +1,7 @@
 import { createSubject, listSubjects } from '@/modules/academic';
 import { getWeekStart, setWeekStart } from '@/modules/identity';
 import { createNote, listNotes } from '@/modules/productivity';
+import { logForeignKeyOrphans, type Db } from '@/shared/db';
 import { createTestDb } from '@/test/memoryDb';
 
 import {
@@ -70,7 +71,7 @@ describe('sauvegarde locale', () => {
     await restoreSnapshot(db, withExtra);
     expect((await listSubjects(db)).map((s) => s.name)).toEqual(['Restaurée']);
 
-    // Une note qui pointe vers une matière inexistante viole la clé étrangère : rien ne change.
+    // Une note sans titre (NOT NULL) est refusée : rien ne change.
     const broken = {
       ...snapshot,
       tables: {
@@ -80,6 +81,54 @@ describe('sauvegarde locale', () => {
     };
     await expect(restoreSnapshot(db, broken)).rejects.toThrow();
     expect((await listSubjects(db)).map((s) => s.id)).toEqual([keptId]);
+    db.close();
+  });
+
+  it('comme sur le téléphone, une note orpheline est restaurée, puis comptée dans le journal', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const db = await createTestDb();
+    const subjectId = await createSubject(db, { name: 'Maths', colorId: 'blue' });
+    await createNote(db, { title: 'Orpheline', content: '', subjectId });
+    const snapshot = await createSnapshot(db);
+    snapshot.tables.subjects = [];
+
+    await restoreSnapshot(db, snapshot);
+    expect((await listNotes(db)).map((n) => n.title)).toEqual(['Orpheline']);
+    expect(await logForeignKeyOrphans(db, 'test')).toBe(1);
+    expect(warn).toHaveBeenCalledWith(expect.any(String), {
+      where: 'restore',
+      count: 1,
+      tables: 'notes',
+    });
+    // Hors transaction, les clés étrangères restent vérifiées.
+    await expect(db.runAsync('UPDATE notes SET subject_id = ?', ['inconnue'])).rejects.toThrow();
+    warn.mockRestore();
+    db.close();
+  });
+
+  it('lit toutes les tables et la version dans une seule transaction', async () => {
+    const db = await createTestDb();
+    let inside = false;
+    let outside = 0;
+    const spy: Db = {
+      ...db,
+      getAllAsync: (sql, params) => {
+        if (!inside) outside++;
+        return db.getAllAsync(sql, params);
+      },
+      getFirstAsync: (sql, params) => {
+        if (!inside) outside++;
+        return db.getFirstAsync(sql, params);
+      },
+      withExclusiveTransactionAsync: (task) =>
+        db.withExclusiveTransactionAsync(async () => {
+          inside = true;
+          await task(spy);
+          inside = false;
+        }),
+    };
+    await createSnapshot(spy);
+    expect(outside).toBe(0);
     db.close();
   });
 });

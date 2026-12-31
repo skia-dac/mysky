@@ -26,6 +26,7 @@ import { StudyGate } from '@/components/StudyGate';
 import { AppearanceProvider, AuthProvider, LanguageGate, SpacesProvider } from '@/modules/identity';
 import {
   BackupGate,
+  DatabaseRecovery,
   ErrorReportsGate,
   FeedbackGate,
   LockGate,
@@ -33,7 +34,7 @@ import {
   safeErrorName,
   WidgetsGate,
 } from '@/modules/platform';
-import { DATABASE_NAME, setupDatabase } from '@/shared/db';
+import { DATABASE_NAME, isDatabaseDamaged, setupDatabase } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
 import { logger } from '@/shared/logger';
 import { fonts, useTheme } from '@/shared/theme';
@@ -105,6 +106,9 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   useEffect(() => {
     logger.error(error, { where: 'RootErrorBoundary' });
   }, [error]);
+
+  // Seulement un fichier abîmé : une base plus récente que l'app est saine, on n'y touche pas.
+  if (isDatabaseDamaged(error)) return <DatabaseRecovery />;
 
   return (
     <View

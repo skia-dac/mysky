@@ -3,12 +3,18 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
 import { getLastBackupAt, setLastBackupAt } from '@/modules/identity';
-import { nowIso, type Db } from '@/shared/db';
+import { isDatabaseSound, nowIso, type Db } from '@/shared/db';
 import { AppError, userMessageKey } from '@/shared/errors';
 import { i18n } from '@/shared/i18n';
 import { logger } from '@/shared/logger';
 
-import { createSnapshot, parseSnapshot, restoreSnapshot, type BackupSnapshot } from './snapshot';
+import {
+  createSnapshot,
+  parseSnapshot,
+  restoreSnapshot,
+  sameCounts,
+  type BackupSnapshot,
+} from './snapshot';
 
 /** Dossier privé de l'app où vont les sauvegardes automatiques. */
 export const BACKUP_DIR = 'backups';
@@ -38,7 +44,8 @@ function fileNameFor(iso: string): string {
 
 function createdAtOf(name: string): string {
   const m = /^mysky-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})\.json$/.exec(name);
-  return m ? `${m[1]}T${m[2]}:${m[3]}:${m[4]}` : '';
+  // Le nom est en heure universelle : sans le « Z », l'heure affichée serait décalée.
+  return m ? `${m[1]}T${m[2]}:${m[3]}:${m[4]}Z` : '';
 }
 
 /** Sauvegardes présentes, la plus récente d'abord. */
@@ -56,14 +63,29 @@ export function listBackups(): BackupFile[] {
   }
 }
 
-/** Écrit une sauvegarde complète maintenant, puis ne garde que les plus récentes. */
+/** Copie en cours d'écriture : jamais listée, remplacée à l'essai suivant. */
+const TMP_NAME = 'mysky.tmp';
+
+/**
+ * Écrit une sauvegarde complète maintenant, puis ne garde que les plus récentes.
+ * Rien n'est écrit ni supprimé si la base est abîmée ; et les anciennes copies ne sont touchées
+ * qu'une fois la nouvelle écrite à part, relue et comptée.
+ */
 export async function writeBackup(db: Db, now = new Date()): Promise<BackupFile> {
+  if (!(await isDatabaseSound(db)))
+    throw new AppError('saveFailed', 'database damaged', { messageKey: 'backup.damaged' });
   const snapshot = await createSnapshot(db);
-  const iso = now.toISOString();
+  const name = fileNameFor(now.toISOString());
   let file: File;
   try {
-    file = new File(backupDirectory(), fileNameFor(iso));
-    file.write(JSON.stringify(snapshot));
+    const dir = backupDirectory();
+    const tmp = new File(dir, TMP_NAME);
+    tmp.write(JSON.stringify(snapshot));
+    if (!sameCounts(snapshot, await parseSnapshot(db, await tmp.text())))
+      throw new Error('backup incomplete');
+    file = new File(dir, name);
+    if (file.exists) file.delete();
+    tmp.rename(name);
   } catch (e) {
     logger.error(e, { where: 'writeBackup' });
     throw new AppError('saveFailed', 'backup write failed', { cause: e });
@@ -141,7 +163,7 @@ export async function pickBackupFile(): Promise<string | null> {
   return result.canceled ? null : (result.assets[0]?.uri ?? null);
 }
 
-/** Supprime toutes les sauvegardes locales. */
+/** Supprime toutes les sauvegardes locales (copie inachevée comprise). */
 export function deleteAllBackups(): void {
   try {
     const dir = new Directory(Paths.document, BACKUP_DIR);

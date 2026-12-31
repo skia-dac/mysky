@@ -58,6 +58,10 @@ export type { BackupFile } from './backup/files';
 export { clearDatabase, snapshotSummary } from './backup/snapshot';
 export type { BackupSnapshot } from './backup/snapshot';
 export { BackupGate } from './backup/BackupGate';
+export { DatabaseRecovery } from './backup/DatabaseRecovery';
+export { shareDataExport } from './backup/export';
+export { deleteDamagedDatabases } from './backup/recovery';
+export { clearCache } from './files/cache';
 export {
   ACCOUNT_REMINDER_MIN_ITEMS,
   ACCOUNT_REMINDER_SNOOZE_DAYS,

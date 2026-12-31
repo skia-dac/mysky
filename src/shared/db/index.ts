@@ -1,7 +1,8 @@
 export { notifyChange, subscribeToChanges } from './changes';
-export { DATABASE_NAME, setupDatabase } from './database';
+export { DATABASE_NAME, openDatabase, setupDatabase } from './database';
 export { EntityWriter, SYNCED_TABLES, write } from './entityWriter';
 export type { EntityTable, Values } from './entityWriter';
+export { isDatabaseDamaged, isDatabaseSound, logForeignKeyOrphans } from './health';
 export { newId, nowIso } from './ids';
 export { migrate, validateMigrations } from './migrate';
 export type { MigrationPreparations } from './migrate';

@@ -13,61 +13,7 @@ import { clearDatabase, createSnapshot, restoreSnapshot } from './snapshot';
  * Système de fichiers en mémoire, à la place d'expo-file-system : le vrai chemin de restauration
  * (`writeBackup` → `listBackups` → `readBackup` → `restoreBackup`) tourne sur une vraie base SQLite.
  */
-jest.mock('expo-file-system', () => {
-  const files = new Map<string, string>();
-  const join = (parts: unknown[]) =>
-    parts
-      .map((p) => (typeof p === 'string' ? p : (p as { uri: string }).uri))
-      .join('/')
-      .replace(/([^/:])\/{2,}/g, '$1/');
-  class File {
-    uri: string;
-    constructor(...parts: unknown[]) {
-      this.uri = join(parts);
-    }
-    get name() {
-      return this.uri.split('/').pop() ?? '';
-    }
-    get size() {
-      return files.get(this.uri)?.length ?? null;
-    }
-    write(text: string) {
-      files.set(this.uri, text);
-    }
-    async text() {
-      const t = files.get(this.uri);
-      if (t === undefined) throw new Error('ENOENT');
-      return t;
-    }
-    delete() {
-      files.delete(this.uri);
-    }
-  }
-  class Directory {
-    uri: string;
-    constructor(...parts: unknown[]) {
-      this.uri = join(parts);
-    }
-    create() {}
-    get exists() {
-      return [...files.keys()].some((k) => k.startsWith(`${this.uri}/`));
-    }
-    list() {
-      return [...files.keys()]
-        .filter((k) => k.startsWith(`${this.uri}/`) && !k.slice(this.uri.length + 1).includes('/'))
-        .map((k) => new File(k));
-    }
-    delete() {
-      for (const k of [...files.keys()]) if (k.startsWith(`${this.uri}/`)) files.delete(k);
-    }
-  }
-  return {
-    File,
-    Directory,
-    Paths: { document: 'file:///doc', cache: 'file:///cache' },
-    __files: files,
-  };
-});
+jest.mock('expo-file-system', () => jest.requireActual('@/test/mocks/fileSystem'));
 jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(), shareAsync: jest.fn() }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 

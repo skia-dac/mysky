@@ -752,10 +752,29 @@
   "data": {
     "title": "Mes données",
     "wipe": "Supprimer toutes mes données",
-    "wipeHint": "Efface matières, cours, notes, tâches, réglages, pièces jointes et sauvegardes de ce téléphone. Irréversible.",
+    "wipeHint": "Efface matières, cours, notes, tâches, réglages, pièces jointes et copies de secours de ce téléphone. Irréversible.",
     "wipeTitle": "Supprimer toutes tes données ?",
     "wipeMessage": "Tout sera effacé de ce téléphone, y compris les copies de secours. Cette action est définitive.",
-    "wipeConfirm": "Tout supprimer"
+    "wipeConfirm": "Tout supprimer",
+    "exportSection": "Fichier de tes données",
+    "export": "Exporter mes données",
+    "exportHint": "Un fichier (JSON) avec ce que tu as enregistré dans MySky, sans tes réglages ni tes fichiers joints. MySky ne peut pas le relire : ce n’est pas une copie de secours.",
+    "exportTitle": "Exporter tes données ?",
+    "exportMessage": "Toute personne qui reçoit ce fichier peut tout lire : notes, humeur, poids, argent, et même des éléments que tu as supprimés. Ne l’envoie qu’à un endroit de confiance.",
+    "exportConfirm": "Exporter",
+    "exportNote": "Tes données MySky, lisibles par toute personne qui a ce fichier. Sans tes réglages ni tes fichiers joints. MySky ne peut pas relire ce fichier."
+  },
+  "recovery": {
+    "title": "Tes données ne s’ouvrent plus",
+    "message": "Le fichier de tes données est abîmé sur ce téléphone.",
+    "copy": "Tu peux repartir de la dernière copie de secours : {{date}}. Si elle ne se lit pas, MySky essaie les plus anciennes. Ce que tu as ajouté depuis peut manquer.",
+    "noCopy": "Il n’y a pas de copie de secours sur ce téléphone : MySky repartira vide.",
+    "account": "Si tu as un compte, ce qui a déjà été envoyé sur ton compte revient à la prochaine synchronisation.",
+    "fromCopy": "Repartir de la dernière copie",
+    "fromZero": "Repartir de zéro",
+    "confirmTitle": "Remplacer les données abîmées ?",
+    "confirm": "Le fichier abîmé est gardé de côté sur ce téléphone, jusqu’à « Supprimer toutes mes données ». Si aucune copie ne se lit, MySky repart vide.",
+    "failed": "La réparation n’a pas pu se faire. Ferme MySky, rouvre-la et réessaie."
   },
   "backup": {
     "title": "Copie de secours sur ce téléphone",
@@ -774,6 +793,8 @@
     "restoreTitle": "Restaurer cette sauvegarde ?",
     "restoreMessage_one": "Tes données actuelles seront remplacées par la sauvegarde du {{date}} ({{count}} élément).",
     "restoreMessage_other": "Tes données actuelles seront remplacées par la sauvegarde du {{date}} ({{count}} éléments).",
+    "restoreAccount": "Tu es connecté : les changements faits ensuite sur ton compte reviendront.",
+    "damaged": "Tes données sont abîmées sur ce téléphone. Aucune nouvelle copie n’est faite ; les anciennes copies sont gardées.",
     "restoreConfirm": "Restaurer",
     "restoredTitle": "Données restaurées",
     "restoredMessage": "Tes données ont été remplacées par la sauvegarde.",
@@ -1152,11 +1173,11 @@
     },
     "permissions": {
       "title": "Autorisations du téléphone",
-      "body": "MySky demande une autorisation seulement au moment où tu en as besoin. Chacune est facultative :\n\n• Notifications : pour tes rappels. Ils sont programmés par le téléphone lui-même, sans passer par Internet.\n• Photos et appareil photo : pour joindre une image à une note, choisir ta photo de profil ou prendre tes photos de progression sportive. Seules les images que tu choisis sont copiées dans l’app.\n• Fichiers : pour joindre un document ou restaurer une sauvegarde.\n• Face ID, Touch ID ou code : seulement si tu actives le verrouillage de l’app. La vérification est faite par le téléphone ; MySky reçoit uniquement « réussi » ou « échoué », jamais ton visage ni ton empreinte.\n\nTu peux retirer une autorisation à tout moment dans les réglages de ton téléphone."
+      "body": "MySky demande une autorisation seulement au moment où tu en as besoin. Chacune est facultative :\n\n• Notifications : pour tes rappels. Ils sont programmés par le téléphone lui-même, sans passer par Internet.\n• Photos et appareil photo : pour joindre une image à une note, choisir ta photo de profil ou prendre tes photos de progression sportive. Seules les images que tu choisis sont copiées dans l’app.\n• Fichiers : pour joindre un document.\n• Face ID, Touch ID ou code : seulement si tu actives le verrouillage de l’app. La vérification est faite par le téléphone ; MySky reçoit uniquement « réussi » ou « échoué », jamais ton visage ni ton empreinte.\n\nTu peux retirer une autorisation à tout moment dans les réglages de ton téléphone."
     },
     "leaves": {
       "title": "Ce qui peut quitter ton téléphone",
-      "body": "Rien ne quitte ton téléphone sans une action de ta part :\n\n• Compte : si tu te connectes, tes données sont synchronisées avec le serveur de MySky (voir ci-dessous).\n• Donner mon avis : seulement ce que tu choisis d’envoyer (voir « Donner mon avis »).\n• Rapports d’erreur : seulement si tu les actives (voir « Rapports d’erreur »).\n• Partage : quand tu partages une sauvegarde, une note en PDF ou ton calendrier (.ics), c’est toi qui choisis le destinataire (mail, messagerie, Fichiers…). Le service choisi applique alors ses propres règles. Une sauvegarde contient toutes tes données en clair : ne l’envoie qu’à un endroit de confiance.\n• Sauvegarde du téléphone : sur iPhone, si la sauvegarde iCloud est activée, Apple peut inclure les données de MySky dans la sauvegarde de ton appareil, liée à ton compte Apple. Sur Android, la sauvegarde automatique est désactivée pour MySky."
+      "body": "Rien ne quitte ton téléphone sans une action de ta part :\n\n• Compte : si tu te connectes, tes données sont synchronisées avec le serveur de MySky (voir ci-dessous).\n• Donner mon avis : seulement ce que tu choisis d’envoyer (voir « Donner mon avis »).\n• Rapports d’erreur : seulement si tu les actives (voir « Rapports d’erreur »).\n• Partage : quand tu partages le fichier de tes données, une note en PDF, une pièce jointe ou ton calendrier (.ics), c’est toi qui choisis le destinataire (mail, messagerie, Fichiers…). Le service choisi applique alors ses propres règles. Le fichier de tes données peut être lu par toute personne qui le reçoit : ne l’envoie qu’à un endroit de confiance.\n• Sauvegarde du téléphone : sur iPhone, si la sauvegarde iCloud est activée, Apple peut inclure les données de MySky dans la sauvegarde de ton appareil, liée à ton compte Apple. Sur Android, la sauvegarde automatique est désactivée pour MySky."
     },
     "visible": {
       "title": "Widgets, notifications et écran verrouillé",
@@ -1164,7 +1185,7 @@
     },
     "retention": {
       "title": "Durée de conservation et suppression",
-      "body": "Tes données sont gardées tant que tu les conserves. MySky fait chaque jour une sauvegarde locale et garde les 7 dernières.\n\n• Tu peux supprimer chaque élément depuis l’app.\n• Réglages › Mes données › « Supprimer toutes mes données » efface tout : la base, les pièces jointes, les sauvegardes et les rappels programmés.\n• Désinstaller MySky efface aussi ses données du téléphone (sauf une éventuelle sauvegarde iCloud de ton appareil).\n• Compte › « Supprimer mon compte » supprime ton compte et toutes tes données du serveur, fichiers compris, puis celles du téléphone. Sans cette action, les données d’un compte sont gardées tant que le compte existe."
+      "body": "Tes données sont gardées tant que tu les conserves. MySky fait chaque jour une copie de secours sur ce téléphone et garde les 7 dernières. Si le fichier de tes données est abîmé, tu peux repartir d’une copie ; le fichier abîmé est gardé de côté sur le téléphone.\n\n• Tu peux supprimer chaque élément depuis l’app.\n• Réglages › Mes données › « Supprimer toutes mes données » efface tout : la base, les pièces jointes, les copies de secours, un fichier abîmé gardé de côté, les fichiers temporaires et les rappels programmés.\n• Les fichiers temporaires créés pour un partage sont effacés au lancement suivant de l’app.\n• Désinstaller MySky efface aussi ses données du téléphone (sauf une éventuelle sauvegarde iCloud de ton appareil).\n• Compte › « Supprimer mon compte » supprime ton compte et toutes tes données du serveur, fichiers compris, puis celles du téléphone. Sans cette action, les données d’un compte sont gardées tant que le compte existe."
     },
     "security": {
       "title": "Sécurité",
@@ -1176,7 +1197,7 @@
     },
     "rights": {
       "title": "Tes droits",
-      "body": "La loi n° 2024/017 du 23 décembre 2024 relative à la protection des données à caractère personnel au Cameroun te reconnaît notamment un droit d’information, d’accès, de rectification, d’effacement, de portabilité et d’opposition.\n\nDans MySky, tu exerces ces droits toi-même, directement dans l’app : tu vois et modifies tes données, tu les supprimes (compte compris), et tu les exportes (sauvegarde, note en PDF, calendrier .ics). Pour les données de ton compte, tu peux aussi nous écrire : nous répondons dans un délai d’un mois.\n\nPour toute question : {{email}}. Tu peux aussi saisir l’Autorité de protection des données à caractère personnel prévue par cette loi. Si tu vis dans un autre pays, tu gardes aussi les droits prévus par la loi de ton pays (par exemple le RGPD dans l’Union européenne)."
+      "body": "La loi n° 2024/017 du 23 décembre 2024 relative à la protection des données à caractère personnel au Cameroun te reconnaît notamment un droit d’information, d’accès, de rectification, d’effacement, de portabilité et d’opposition.\n\nDans MySky, tu exerces ces droits toi-même, directement dans l’app : tu vois et modifies tes données, tu les supprimes (compte compris), et tu les exportes (fichier de tes données, note en PDF, calendrier .ics). Le fichier de tes données (Réglages › Mes données › « Exporter mes données ») contient ce que tu as enregistré, y compris des éléments supprimés encore gardés, sans tes réglages ni tes fichiers joints. Pour les données de ton compte, tu peux aussi nous écrire : nous répondons dans un délai d’un mois.\n\nPour toute question : {{email}}. Tu peux aussi saisir l’Autorité de protection des données à caractère personnel prévue par cette loi. Si tu vis dans un autre pays, tu gardes aussi les droits prévus par la loi de ton pays (par exemple le RGPD dans l’Union européenne)."
     },
     "account": {
       "title": "Compte et synchronisation",

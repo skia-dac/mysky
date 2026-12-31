@@ -34,13 +34,20 @@ export async function createTestDb(upTo?: number): Promise<Db & { close(): void 
       return sqlite.prepare(source).all(...params) as T[];
     },
     async withExclusiveTransactionAsync(task) {
-      sqlite.exec('BEGIN EXCLUSIVE');
+      // Comme sur le téléphone : expo-sqlite ouvre une nouvelle connexion pour la transaction, où
+      // `foreign_keys` est coupé (et ce réglage est ignoré après BEGIN).
+      sqlite.pragma('foreign_keys = OFF');
       try {
-        await task(db);
-        sqlite.exec('COMMIT');
-      } catch (e) {
-        sqlite.exec('ROLLBACK');
-        throw e;
+        sqlite.exec('BEGIN EXCLUSIVE');
+        try {
+          await task(db);
+          sqlite.exec('COMMIT');
+        } catch (e) {
+          sqlite.exec('ROLLBACK');
+          throw e;
+        }
+      } finally {
+        sqlite.pragma('foreign_keys = ON');
       }
     },
     close() {
