@@ -1,26 +1,41 @@
-import { Pressable } from 'react-native';
-
 import { minTouchSize, type ColorTokens } from '../theme';
 import { AppText } from './AppText';
+import { Tappable } from './Tappable';
 
-type Props = { label: string; onPress: () => void; color?: keyof ColorTokens };
+type Props = {
+  label: string;
+  onPress: () => void;
+  color?: keyof ColorTokens;
+  disabled?: boolean;
+  /** Pour un libellé purement visuel (« ‹ »), ce que le lecteur d'écran annonce. */
+  accessibilityLabel?: string;
+};
 
 /** Bouton texte (actions secondaires, « Supprimer »…). */
-export function TextButton({ label, onPress, color = 'primary' }: Props) {
+export function TextButton({
+  label,
+  onPress,
+  color = 'primary',
+  disabled = false,
+  accessibilityLabel,
+}: Props) {
   return (
-    <Pressable
+    <Tappable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => ({
+      style={() => ({
         minHeight: minTouchSize,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: pressed ? 0.6 : 1,
+        opacity: disabled ? 0.4 : 1,
       })}
     >
-      <AppText variant="bodyStrong" color={color}>
+      <AppText variant="bodyStrong" color={color} style={{ textAlign: 'center' }}>
         {label}
       </AppText>
-    </Pressable>
+    </Tappable>
   );
 }

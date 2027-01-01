@@ -1,6 +1,13 @@
-export { calendarDays } from './calendar';
-export type { CalendarItem } from './calendar';
-export { buildDayLine, buildToday, EXAM_HORIZON_DAYS, nextCourse } from './today';
+export { calendarDays, calendarStep, quickAddDay } from './calendar';
+export type { CalendarItem, CalendarViewMode } from './calendar';
+export {
+  buildDayLine,
+  buildToday,
+  capList,
+  EXAM_HORIZON_DAYS,
+  nextCourse,
+  TODAY_TODO_LIMIT,
+} from './today';
 export type { DayEntry, DayLine, NextCourse, TodayData, TodayView } from './today';
 export { loadAgenda, useAgendaData } from './useAgendaData';
 export { filterBySpaces } from './spaces';
@@ -44,9 +51,26 @@ export { buildEveningReview } from './review';
 export type { EveningReview } from './review';
 export { moodInsights } from './mood';
 export type { HabitMoodInsight, MoodInsights } from './mood';
-export { moneyOverview } from './money';
-export type { CategoryTotal, MoneyInput, MoneyInsight, MoneyOverview } from './money';
-export { loadMoney, useMoneyData } from './useMoneyData';
+export {
+  dueKey,
+  groupDue,
+  LATE_PERIODS,
+  moneyHero,
+  moneyOverview,
+  openLoans,
+  periodLabel,
+  periodTense,
+} from './money';
+export type {
+  CategoryTotal,
+  DueGroup,
+  MoneyHero,
+  MoneyInput,
+  MoneyInsight,
+  MoneyOverview,
+  PeriodTense,
+} from './money';
+export { forgetPaidLate, loadMoney, rememberPaidLate, useMoneyData } from './useMoneyData';
 export type { MoneyData } from './useMoneyData';
 export { buildWidgetMoney, EMPTY_WIDGET_MONEY } from './widgetMoney';
 export type { WidgetMoney, WidgetMoneyButton } from './widgetMoney';

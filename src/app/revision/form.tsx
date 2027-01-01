@@ -1,5 +1,10 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Stack, useLocalSearchParams } from 'expo-router';
+
+import { goBack } from '@/components/navigation';
+import { EditLoadView } from '@/components/EditLoadView';
+import { useEditLoad } from '@/hooks/useEditLoad';
+import { useDirty, useUnsavedGuard } from '@/hooks/useUnsavedGuard';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
@@ -14,7 +19,14 @@ import {
 import { toIsoDate } from '@/shared/dates';
 import { useDb } from '@/shared/db';
 import { useTheme } from '@/shared/theme';
-import { DateTimeField, FormScreen, SelectField, TextField, useSave } from '@/shared/ui';
+import {
+  DateTimeField,
+  FormScreen,
+  SelectField,
+  TextField,
+  fieldLimits,
+  useSave,
+} from '@/shared/ui';
 
 /** Ajouter ou modifier une séance de révision à la main. */
 export default function RevisionFormScreen() {
@@ -40,17 +52,20 @@ export default function RevisionFormScreen() {
   const { errors, saving, run } = useSave();
   const set = (patch: Partial<RevisionBlockInput>) => setForm((f) => ({ ...f, ...patch }));
 
-  useEffect(() => {
-    if (!params.id) return;
-    void getRevisionBlock(db, params.id).then((b) => b && setForm(b));
-  }, [db, params.id]);
+  // Modification : les champs n'apparaissent qu'une fois la séance lue (jamais écrasés).
+  const load = useEditLoad(params.id, (id) => getRevisionBlock(db, id), setForm);
+  const { dirty } = useDirty(form, load.state === 'ready');
+  const leave = useUnsavedGuard(dirty);
 
   const submit = () =>
     run(async () => {
       if (params.id) await updateRevisionBlock(db, params.id, form);
       else await createRevisionBlock(db, form);
-      router.back();
+      leave(goBack);
     });
+
+  if (load.state !== 'ready')
+    return <EditLoadView state={load.state} onRetry={load.retry} title={t('revision.edit')} />;
 
   return (
     <FormScreen submitLabel={t('revision.save')} onSubmit={submit} saving={saving}>
@@ -67,6 +82,7 @@ export default function RevisionFormScreen() {
         value={form.title ?? ''}
         onChangeText={(title) => set({ title })}
         error={errors.title}
+        limit={fieldLimits.title80}
         placeholder={t('revision.titlePlaceholder')}
       />
       <DateTimeField

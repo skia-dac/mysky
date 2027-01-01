@@ -2,7 +2,8 @@ import Feather from '@expo/vector-icons/Feather';
 import { router } from 'expo-router';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 
 import { CourseRow, EventRow, ExamRow, RevisionRow, WorkRow } from '@/components/AgendaRows';
 import { usePostpone } from '@/components/PostponeSheet';
@@ -12,7 +13,7 @@ import { HabitRow } from '@/components/HabitRow';
 import { TodayMoneyCard } from '@/components/money/TodayMoneyCard';
 import { ProfileButton } from '@/components/ProfileButton';
 import { QuickAddMenu } from '@/components/QuickAddMenu';
-import { SpaceFilter } from '@/components/SpaceUi';
+import { AccountReminderCard } from '@/components/today/AccountReminderCard';
 import { DayLineCard } from '@/components/today/DayLineCard';
 import { TodayGlance } from '@/components/today/TodayGlance';
 import { useProfile } from '@/hooks/useProfile';
@@ -28,14 +29,14 @@ import { useSubjects } from '@/hooks/useSubjects';
 import {
   buildDayLine,
   buildToday,
-  filterBySpaces,
+  capList,
+  TODAY_TODO_LIMIT,
   useAgendaData,
   type NextCourse,
 } from '@/projections';
 import { timeToMinutes } from '@/shared/dates';
-import { useLiveQuery } from '@/shared/db';
+import { settingTable, useLiveQuery } from '@/shared/db';
 import { useSpaces } from '@/shared/SpacesContext';
-import type { SpaceId } from '@/shared/spaces';
 import { formatDuration, formatLongDate } from '@/shared/format';
 import { useTheme } from '@/shared/theme';
 import { useNow } from '@/shared/useNow';
@@ -44,10 +45,15 @@ import {
   Button,
   Card,
   EmptyState,
+  FAB_CLEARANCE,
   IconBadge,
+  loadStateOf,
+  RiseIn,
   Screen,
   SectionHeader,
+  StateView,
   TextButton,
+  Tappable,
 } from '@/shared/ui';
 
 export default function TodayScreen() {
@@ -61,35 +67,20 @@ export default function TodayScreen() {
     ? t('today.greetingName', { name: profile.firstName })
     : t('today.greeting');
   const spaces = useSpaces();
-  // Filtre « Tout / Études / Pro / Perso » (quand plusieurs espaces sont actifs) : il limite le
-  // fil de la journée et les listes ; les tuiles gardent la vue d'ensemble.
-  const [spaceFilter, setSpaceFilter] = useState<SpaceId | null>(null);
-  const filter = spaceFilter && spaces.has(spaceFilter) ? spaceFilter : null;
-  const data = useMemo(
-    () => (agenda.data && filter ? filterBySpaces(agenda.data, [filter]) : agenda.data),
-    [agenda.data, filter],
-  );
-  const fullView = useMemo(
-    () => (agenda.data ? buildToday(agenda.data, now) : null),
-    [agenda.data, now],
-  );
-  const view = useMemo(
-    () => (data ? (data === agenda.data ? fullView : buildToday(data, now)) : null),
-    [data, agenda.data, fullView, now],
-  );
+  // Les données sont déjà limitées aux espaces actifs ; il n'y a pas de filtre par espace ici.
+  const data = agenda.data;
+  const view = useMemo(() => (data ? buildToday(data, now) : null), [data, now]);
 
-  const todo = view ? [...view.overdue, ...view.dueToday] : [];
+  const todo = capList(view ? [...view.overdue, ...view.dueToday] : [], TODAY_TODO_LIMIT);
+  const openTodo = () => router.navigate('/(tabs)/tasks?view=todo');
   const weekStart = useWeekStart();
   const [habitSheet, setHabitSheet] = useState<Habit | null>(null);
   const habits = (data?.habits ?? []).filter((h) => view && isScheduledOn(h, view.today));
   const habitLogs = data?.habitLogs ?? [];
-  const allHabits = (agenda.data?.habits ?? []).filter(
-    (h) => fullView && isScheduledOn(h, fullView.today),
-  );
   const counts = useLiveQuery(subtaskCounts, ['work_subtasks'], []);
-  const layoutQuery = useLiveQuery(getTodayLayout, ['app_settings'], []);
+  const layoutQuery = useLiveQuery(getTodayLayout, [settingTable('today_layout')], []);
   const layout = layoutQuery.data ?? normalizeTodayLayout(null);
-  const notif = useLiveQuery(getNotificationPreferences, ['app_settings'], []);
+  const notif = useLiveQuery(getNotificationPreferences, [settingTable('notifications')], []);
   const postpone = usePostpone();
   // Le soir (à partir de 2 h avant l'heure du bilan), une carte propose de préparer demain.
   const reviewTime = notif.data?.eveningReviewTime ?? '20:30';
@@ -105,25 +96,57 @@ export default function TodayScreen() {
   );
   const study = spaces.has('study');
   const personal = spaces.has('personal');
+  const agendaState = loadStateOf(agenda);
+  // Pro / Perso sans Études, rien encore noté : une première action guidée.
+  const firstStep =
+    !study &&
+    !!data &&
+    data.work.length === 0 &&
+    data.events.length === 0 &&
+    (data.habits?.length ?? 0) === 0;
+
+  // Tout premier lancement avec Études : rien du tout encore. Un seul bloc d'accueil (première
+  // matière, ou une tâche) au lieu de quatre ou cinq états vides empilés.
+  const studyWelcome =
+    study &&
+    !loading &&
+    subjects.length === 0 &&
+    !!data &&
+    data.series.length === 0 &&
+    data.exams.length === 0 &&
+    data.work.length === 0 &&
+    data.events.length === 0 &&
+    (data.habits?.length ?? 0) === 0;
+  const welcome = firstStep || studyWelcome;
 
   const sections: Record<TodaySectionId, ReactNode> = view
     ? {
         glance:
-          agenda.data && fullView ? (
-            <TodayGlance
-              view={fullView}
-              data={agenda.data}
-              habits={allHabits}
-              habitLogs={agenda.data.habitLogs ?? []}
-              subjects={byId}
-            />
+          agenda.data && view ? (
+            <RiseIn>
+              <TodayGlance
+                todoListShown={!layout.hidden.includes('todo')}
+                view={view}
+                data={agenda.data}
+                habits={habits}
+                habitLogs={agenda.data.habitLogs ?? []}
+                subjects={byId}
+              />
+            </RiseIn>
           ) : null,
-        day: line ? <DayLineCard line={line} next={view.next} now={now} subjects={byId} /> : null,
+        day: line ? (
+          <RiseIn>
+            <DayLineCard line={line} next={view.next} now={now} subjects={byId} />
+          </RiseIn>
+        ) : null,
         next: !study ? null : view.next ? (
-          <NextCourseCard
-            next={view.next}
-            subjectName={byId.get(view.next.occurrence.subjectId)?.name ?? ''}
-          />
+          <RiseIn>
+            <NextCourseCard
+              key={`${view.next.occurrence.seriesId}-${view.next.occurrence.originalDate}`}
+              next={view.next}
+              subjectName={byId.get(view.next.occurrence.subjectId)?.name ?? ''}
+            />
+          </RiseIn>
         ) : (
           <EmptyState
             icon="sun"
@@ -133,14 +156,22 @@ export default function TodayScreen() {
             }
           />
         ),
-        money: personal ? <TodayMoneyCard /> : null,
+        money: personal ? (
+          <RiseIn>
+            <TodayMoneyCard />
+          </RiseIn>
+        ) : null,
         courses:
           study && view.courses.length > 0 ? (
             <>
-              <SectionHeader title={t('today.coursesTitle')} />
+              <RiseIn>
+                <SectionHeader title={t('today.coursesTitle')} />
+              </RiseIn>
               <Card>
                 {view.courses.map((o) => (
-                  <CourseRow key={`${o.seriesId}-${o.date}`} occurrence={o} subjects={byId} />
+                  <RiseIn row key={`${o.seriesId}-${o.date}`}>
+                    <CourseRow occurrence={o} subjects={byId} />
+                  </RiseIn>
                 ))}
               </Card>
             </>
@@ -148,26 +179,31 @@ export default function TodayScreen() {
         revision:
           study && revisions.length > 0 ? (
             <>
-              <SectionHeader title={t('today.revisionTitle')} />
+              <RiseIn>
+                <SectionHeader title={t('today.revisionTitle')} />
+              </RiseIn>
               <Card>
                 {revisions.map((b) => (
-                  <RevisionRow key={b.id} block={b} subjects={byId} />
+                  <RiseIn row key={b.id}>
+                    <RevisionRow block={b} subjects={byId} />
+                  </RiseIn>
                 ))}
               </Card>
             </>
           ) : null,
-        habits:
-          !personal || (filter && filter !== 'personal') ? null : (
-            <>
+        habits: !personal ? null : (
+          <>
+            <RiseIn>
               <SectionHeader
                 title={t('habits.todayTitle')}
                 action={{ label: t('common.seeAll'), onPress: () => router.push('/habits') }}
               />
-              {habits.length > 0 ? (
-                <Card>
-                  {habits.map((h) => (
+            </RiseIn>
+            {habits.length > 0 ? (
+              <Card>
+                {habits.map((h) => (
+                  <RiseIn row key={h.id}>
                     <HabitRow
-                      key={h.id}
                       habit={h}
                       logs={habitLogs}
                       day={view.today}
@@ -175,10 +211,12 @@ export default function TodayScreen() {
                       weekStart={weekStart}
                       onMore={setHabitSheet}
                     />
-                  ))}
-                </Card>
-              ) : (
-                <Pressable accessibilityRole="button" onPress={() => router.push('/habits')}>
+                  </RiseIn>
+                ))}
+              </Card>
+            ) : (
+              <RiseIn>
+                <Tappable accessibilityRole="button" onPress={() => router.push('/habits')}>
                   <Card>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
                       <IconBadge icon="target" />
@@ -190,60 +228,79 @@ export default function TodayScreen() {
                       </View>
                     </View>
                   </Card>
-                </Pressable>
-              )}
-            </>
-          ),
+                </Tappable>
+              </RiseIn>
+            )}
+          </>
+        ),
         todo: (
           <>
-            <SectionHeader
-              title={t('today.todoTitle')}
-              action={{
-                label: t('common.seeAll'),
-                onPress: () => router.navigate('/(tabs)/tasks'),
-              }}
-            />
-            {todo.length > 0 ? (
+            <RiseIn>
+              <SectionHeader
+                title={t('today.todoTitle')}
+                action={{ label: t('common.seeAll'), onPress: openTodo }}
+              />
+            </RiseIn>
+            {todo.total > 0 ? (
               <Card>
-                {todo.map((w) => (
-                  <WorkRow
-                    key={`${w.kind}-${w.id}`}
-                    item={w}
-                    subjects={byId}
-                    now={now}
-                    showDate={w.dueDate !== view.today}
-                    onPostpone={postpone.open}
-                    progress={counts.data?.get(`${w.kind}:${w.id}`)}
-                  />
+                {todo.shown.map((w) => (
+                  <RiseIn row key={`${w.kind}-${w.id}`}>
+                    <WorkRow
+                      item={w}
+                      subjects={byId}
+                      now={now}
+                      showDate={w.dueDate !== view.today}
+                      onPostpone={postpone.open}
+                      progress={counts.data?.get(`${w.kind}:${w.id}`)}
+                    />
+                  </RiseIn>
                 ))}
+                {todo.total > todo.shown.length ? (
+                  <TextButton
+                    label={t('today.todoSeeAll', { count: todo.total })}
+                    onPress={openTodo}
+                  />
+                ) : null}
               </Card>
             ) : (
-              <AppText color="muted">{t('today.nothingTodo')}</AppText>
+              <RiseIn>
+                <AppText color="muted">{t('today.nothingTodo')}</AppText>
+              </RiseIn>
             )}
           </>
         ),
         events:
           view.events.length > 0 ? (
             <>
-              <SectionHeader title={t('today.eventsTitle')} />
+              <RiseIn>
+                <SectionHeader title={t('today.eventsTitle')} />
+              </RiseIn>
               <Card>
                 {view.events.map((e) => (
-                  <EventRow key={e.id} event={e} />
+                  <RiseIn row key={e.id}>
+                    <EventRow event={e} />
+                  </RiseIn>
                 ))}
               </Card>
             </>
           ) : null,
         exams: !study ? null : (
           <>
-            <SectionHeader title={t('today.examsTitle')} />
+            <RiseIn>
+              <SectionHeader title={t('today.examsTitle')} />
+            </RiseIn>
             {view.upcomingExams.length > 0 ? (
               <Card>
                 {view.upcomingExams.map(({ exam }) => (
-                  <ExamRow key={exam.id} exam={exam} subjects={byId} now={now} />
+                  <RiseIn row key={exam.id}>
+                    <ExamRow exam={exam} subjects={byId} now={now} />
+                  </RiseIn>
                 ))}
               </Card>
             ) : (
-              <AppText color="muted">{t('today.noExams')}</AppText>
+              <RiseIn>
+                <AppText color="muted">{t('today.noExams')}</AppText>
+              </RiseIn>
             )}
           </>
         ),
@@ -261,9 +318,16 @@ export default function TodayScreen() {
         exams: null,
       };
 
+  // Bloc d'accueil affiché : les sections encore vides (cours, à faire, examens, habitudes) se
+  // taisent ; elles reviennent dès le premier élément.
+  const shownSections: Record<TodaySectionId, ReactNode> = welcome
+    ? { ...sections, next: null, todo: null, exams: null, habits: null }
+    : sections;
+
   return (
     <View style={{ flex: 1 }}>
       <Screen
+        stagger
         title={greeting}
         subtitle={formatLongDate(now, i18n.language)}
         actions={
@@ -274,95 +338,158 @@ export default function TodayScreen() {
           </>
         }
       >
-        <SpaceFilter value={filter} onChange={setSpaceFilter} />
+        {studyWelcome ? (
+          <EmptyState
+            icon="book-open"
+            title={t('today.firstSubject')}
+            message={t('today.firstSubjectHint')}
+            action={{
+              label: t('profile.addSubject'),
+              onPress: () => router.push('/subjects/form'),
+            }}
+            secondaryAction={{
+              label: t('work.newTask'),
+              onPress: () =>
+                router.push({
+                  pathname: '/work/form',
+                  params: view ? { date: view.today } : {},
+                }),
+            }}
+          />
+        ) : study && !loading && subjects.length === 0 ? (
+          <RiseIn>
+            <Card>
+              <View style={{ gap: spacing.md }}>
+                <AppText variant="heading">{t('today.firstSubject')}</AppText>
+                <AppText color="muted">{t('today.firstSubjectHint')}</AppText>
+                <Button
+                  label={t('profile.addSubject')}
+                  onPress={() => router.push('/subjects/form')}
+                />
+              </View>
+            </Card>
+          </RiseIn>
+        ) : null}
 
-        {study && !loading && subjects.length === 0 ? (
-          <Card>
-            <View style={{ gap: spacing.md }}>
-              <AppText variant="heading">{t('today.firstSubject')}</AppText>
-              <AppText color="muted">{t('today.firstSubjectHint')}</AppText>
-              <Button
-                label={t('profile.addSubject')}
-                onPress={() => router.push('/subjects/form')}
-              />
-            </View>
-          </Card>
+        {firstStep ? (
+          spaces.has('work') ? (
+            <EmptyState
+              icon="briefcase"
+              title={t('today.firstStep.workTitle')}
+              message={t('today.firstStep.workHint')}
+              action={{
+                label: t('work.newTask'),
+                onPress: () =>
+                  router.push({
+                    pathname: '/work/form',
+                    params: view ? { date: view.today } : {},
+                  }),
+              }}
+              secondaryAction={{
+                label: t('events.new'),
+                onPress: () => router.push({ pathname: '/events/form', params: {} }),
+              }}
+            />
+          ) : (
+            <EmptyState
+              icon="home"
+              title={t('today.firstStep.personalTitle')}
+              message={t('today.firstStep.personalHint')}
+              action={{
+                label: t('work.newTask'),
+                onPress: () =>
+                  router.push({
+                    pathname: '/work/form',
+                    params: view ? { date: view.today } : {},
+                  }),
+              }}
+              secondaryAction={{
+                label: t('habits.new'),
+                onPress: () => router.push('/habits/form'),
+              }}
+            />
+          )
+        ) : null}
+
+        {agendaState !== 'ready' ? (
+          <StateView state={agendaState} rows={4} onRetry={agenda.retry} />
         ) : null}
 
         {agenda.data?.studySession ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/study')}
-            style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
-          >
-            <Card>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-                <IconBadge icon="clock" />
-                <View style={{ flex: 1 }}>
-                  <AppText variant="bodyStrong">{t('study.bannerTitle')}</AppText>
-                  <AppText variant="caption" color="muted">
-                    {t('study.bannerHint')}
-                  </AppText>
+          <RiseIn>
+            <Tappable accessibilityRole="button" onPress={() => router.push('/study')}>
+              <Card>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+                  <IconBadge icon="clock" />
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="bodyStrong">{t('study.bannerTitle')}</AppText>
+                    <AppText variant="caption" color="muted">
+                      {t('study.bannerHint')}
+                    </AppText>
+                  </View>
                 </View>
-              </View>
-            </Card>
-          </Pressable>
+              </Card>
+            </Tappable>
+          </RiseIn>
         ) : null}
 
         {view?.dayOff ? (
-          <Card>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-              <IconBadge icon="sun" color="warning" background="warningSoft" />
-              <AppText variant="bodyStrong" style={{ flex: 1 }}>
-                {t('today.dayOff', { name: view.dayOff.name })}
-              </AppText>
-            </View>
-          </Card>
-        ) : null}
-
-        {view && eveningCard ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/review')}
-            style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
-          >
+          <RiseIn>
             <Card>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-                <IconBadge icon="moon" />
-                <View style={{ flex: 1 }}>
-                  <AppText variant="bodyStrong">{t('review.cardTitle')}</AppText>
-                  <AppText variant="caption" color="muted">
-                    {t('review.cardHint')}
-                  </AppText>
-                </View>
-                <Feather name="chevron-right" size={20} color={colors.muted} />
+                <IconBadge icon="sun" color="warning" background="warningSoft" />
+                <AppText variant="bodyStrong" style={{ flex: 1 }}>
+                  {t('today.dayOff', { name: view.dayOff.name })}
+                </AppText>
               </View>
             </Card>
-          </Pressable>
+          </RiseIn>
+        ) : null}
+
+        <AccountReminderCard />
+
+        {view && eveningCard ? (
+          <RiseIn>
+            <Tappable accessibilityRole="button" onPress={() => router.push('/review')}>
+              <Card>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+                  <IconBadge icon="moon" />
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="bodyStrong">{t('review.cardTitle')}</AppText>
+                    <AppText variant="caption" color="muted">
+                      {t('review.cardHint')}
+                    </AppText>
+                  </View>
+                  <Feather name="chevron-right" size={20} color={colors.muted} />
+                </View>
+              </Card>
+            </Tappable>
+          </RiseIn>
         ) : null}
 
         {view
           ? layout.order
               .filter((id) => !layout.hidden.includes(id))
-              .map((id) => <Fragment key={id}>{sections[id]}</Fragment>)
+              .map((id) => <Fragment key={id}>{shownSections[id]}</Fragment>)
           : null}
 
         {view ? (
-          <TextButton
-            label={t('todayLayout.customize')}
-            onPress={() => router.push('/today-layout')}
-          />
+          <RiseIn>
+            <TextButton
+              label={t('todayLayout.customize')}
+              onPress={() => router.push('/today-layout')}
+            />
+          </RiseIn>
         ) : null}
-        <View style={{ height: 80 }} />
+        <View style={{ height: FAB_CLEARANCE }} />
       </Screen>
-      {habitSheet && view ? (
-        <HabitDaySheet
-          habit={habitSheet}
-          date={view.today}
-          log={logOn(habitLogs, habitSheet.id, view.today)}
-          onClose={() => setHabitSheet(null)}
-        />
-      ) : null}
+      <HabitDaySheet
+        visible={habitSheet !== null && !!view}
+        habit={habitSheet}
+        date={view?.today ?? null}
+        log={habitSheet && view ? logOn(habitLogs, habitSheet.id, view.today) : undefined}
+        onClose={() => setHabitSheet(null)}
+      />
       <QuickAddMenu
         note={
           view?.next
@@ -379,9 +506,12 @@ export default function TodayScreen() {
   );
 }
 
+const easeNextCard = FadeInDown.duration(320).springify().damping(18).stiffness(170);
+
 function NextCourseCard({ next, subjectName }: { next: NextCourse; subjectName: string }) {
   const { t } = useTranslation();
   const { colors, radius, spacing } = useTheme();
+  const reduced = useReducedMotion();
   const o = next.occurrence;
   const ongoing = next.state === 'ongoing';
   const time = formatDuration(next.minutes);
@@ -394,73 +524,82 @@ function NextCourseCard({ next, subjectName }: { next: NextCourse; subjectName: 
     ) : null;
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${ongoing ? t('today.ongoing') : t('today.nextCourse')} : ${subjectName}, ${o.startTime} – ${o.endTime}`}
-      onPress={() =>
-        router.push({ pathname: '/courses/[id]', params: { id: o.seriesId, date: o.originalDate } })
-      }
-      style={({ pressed }) => ({
-        backgroundColor: colors.primary,
-        borderRadius: radius.xl,
-        padding: spacing.xl,
-        gap: spacing.sm,
-        opacity: pressed ? 0.9 : 1,
-      })}
+    // La carte et « Prendre des notes » sont deux boutons FRÈRES : un bouton dans un bouton
+    // serait inatteignable avec VoiceOver (il lit la carte comme un seul élément).
+    <Animated.View
+      entering={reduced ? undefined : easeNextCard}
+      style={{ backgroundColor: colors.primary, borderRadius: radius.xl, overflow: 'hidden' }}
     >
-      <View
-        style={{
-          flexDirection: 'row',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: spacing.sm,
-        }}
-      >
-        <AppText variant="label" color="onPrimary" style={{ letterSpacing: 1 }}>
-          {(ongoing ? t('today.ongoing') : t('today.nextCourse')).toLocaleUpperCase()}
-        </AppText>
-        <AppText variant="bodyStrong" color="onPrimary">
-          {ongoing ? t('today.endsIn', { time }) : t('today.startsIn', { time })}
-        </AppText>
-      </View>
-      <AppText variant="title" color="onPrimary" style={{ fontSize: 24, lineHeight: 30 }}>
-        {o.title ?? subjectName}
-      </AppText>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg }}>
-        {info('clock', `${o.startTime} – ${o.endTime}`)}
-        {info('map-pin', o.room)}
-        {info('user', o.teacher)}
-      </View>
-      <Pressable
+      <Tappable
         accessibilityRole="button"
+        accessibilityLabel={`${ongoing ? t('today.ongoing') : t('today.nextCourse')} : ${subjectName}, ${o.startTime} – ${o.endTime}`}
         onPress={() =>
           router.push({
-            pathname: '/notes/[id]',
-            params: {
-              id: 'new',
-              subjectId: o.subjectId,
-              courseSeriesId: o.seriesId,
-              courseDate: o.originalDate,
-            },
+            pathname: '/courses/[id]',
+            params: { id: o.seriesId, date: o.originalDate },
           })
         }
-        style={({ pressed }) => ({
-          marginTop: spacing.xs,
-          minHeight: 46,
-          borderRadius: radius.md,
-          backgroundColor: colors.onPrimary,
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexDirection: 'row',
+        style={() => ({
+          padding: spacing.xl,
+          paddingBottom: spacing.sm,
           gap: spacing.sm,
-          opacity: pressed ? 0.85 : 1,
         })}
       >
-        <Feather name="file-text" size={18} color={colors.primary} />
-        <AppText variant="bodyStrong" color="primary">
-          {t('notes.takeNotes')}
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: spacing.sm,
+          }}
+        >
+          <AppText variant="label" color="onPrimary" style={{ letterSpacing: 1 }}>
+            {(ongoing ? t('today.ongoing') : t('today.nextCourse')).toLocaleUpperCase()}
+          </AppText>
+          <AppText variant="bodyStrong" color="onPrimary">
+            {ongoing ? t('today.endsIn', { time }) : t('today.startsIn', { time })}
+          </AppText>
+        </View>
+        <AppText variant="headline" color="onPrimary">
+          {o.title ?? subjectName}
         </AppText>
-      </Pressable>
-    </Pressable>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg }}>
+          {info('clock', `${o.startTime} – ${o.endTime}`)}
+          {info('map-pin', o.room)}
+          {info('user', o.teacher)}
+        </View>
+      </Tappable>
+      <View style={{ paddingHorizontal: spacing.xl, paddingBottom: spacing.xl }}>
+        <Tappable
+          accessibilityRole="button"
+          onPress={() =>
+            router.push({
+              pathname: '/notes/[id]',
+              params: {
+                id: 'new',
+                subjectId: o.subjectId,
+                courseSeriesId: o.seriesId,
+                courseDate: o.originalDate,
+              },
+            })
+          }
+          style={() => ({
+            marginTop: spacing.xs,
+            minHeight: 46,
+            borderRadius: radius.md,
+            backgroundColor: colors.onPrimary,
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexDirection: 'row',
+            gap: spacing.sm,
+          })}
+        >
+          <Feather name="file-text" size={18} color={colors.primary} />
+          <AppText variant="bodyStrong" color="primary">
+            {t('notes.takeNotes')}
+          </AppText>
+        </Tappable>
+      </View>
+    </Animated.View>
   );
 }

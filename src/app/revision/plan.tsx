@@ -1,8 +1,11 @@
 import Feather from '@expo/vector-icons/Feather';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
+
+import { goBack } from '@/components/navigation';
+import { useUnsavedGuard } from '@/hooks/useUnsavedGuard';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { useLabels } from '@/hooks/useLabels';
 import { useSubjects } from '@/hooks/useSubjects';
@@ -28,6 +31,8 @@ import {
   ListRow,
   SectionHeader,
   showError,
+  LoadingScreen,
+  Tappable,
 } from '@/shared/ui';
 import { saveRevisionPlan } from '@/workflows';
 
@@ -62,6 +67,8 @@ export default function RevisionPlanScreen() {
   const [chosen, setChosen] = useState<Partial<Options>>({});
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [saving, setSaving] = useState(false);
+  // Réglages changés ou séances retirées : quitter sans enregistrer demande confirmation.
+  const leave = useUnsavedGuard(Object.keys(chosen).length > 0 || removed.size > 0);
 
   const e = exam.data;
   const defaults = e ? defaultPlanOptions(e.date, today) : null;
@@ -108,7 +115,7 @@ export default function RevisionPlanScreen() {
     });
   }, [e, agenda.data, examId, today, sessions, minutes, daysBefore, windowStart, windowEnd]);
 
-  if (exam.loading || agenda.loading) return null;
+  if (exam.loading || agenda.loading) return <LoadingScreen />;
   if (!e) return <EmptyState icon="alert-circle" title={t('errors.itemNotFound')} />;
   if (e.date <= today)
     return (
@@ -132,7 +139,7 @@ export default function RevisionPlanScreen() {
       blocks: kept,
       replacePlanned: true,
     }).then(
-      () => router.back(),
+      () => leave(goBack),
       (err: unknown) => {
         setSaving(false);
         showError(userMessageKey(err));
@@ -209,14 +216,14 @@ export default function RevisionPlanScreen() {
               title={formatShortDate(b.date, labels.lang)}
               subtitle={`${b.startTime} – ${b.endTime}`}
               trailing={
-                <Pressable
+                <Tappable
                   accessibilityRole="button"
                   accessibilityLabel={t('revision.removeSlot')}
                   hitSlop={12}
                   onPress={() => setRemoved((r) => new Set([...r, key(b)]))}
                 >
                   <Feather name="x" size={20} color={colors.muted} />
-                </Pressable>
+                </Tappable>
               }
             />
           ))}

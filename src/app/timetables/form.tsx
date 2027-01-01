@@ -1,10 +1,14 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Stack, useLocalSearchParams } from 'expo-router';
+
+import { goBack } from '@/components/navigation';
+import { EditLoadView } from '@/components/EditLoadView';
+import { useEditLoad } from '@/hooks/useEditLoad';
+import { useDirty, useUnsavedGuard } from '@/hooks/useUnsavedGuard';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
   createTimetable,
-  deleteTimetable,
   getTimetable,
   listCourseSeries,
   timetableKinds,
@@ -23,8 +27,10 @@ import {
   showError,
   TextButton,
   TextField,
+  fieldLimits,
   useSave,
 } from '@/shared/ui';
+import { deleteTimetableEverywhere } from '@/workflows';
 
 export default function TimetableFormScreen() {
   const { t } = useTranslation();
@@ -39,10 +45,10 @@ export default function TimetableFormScreen() {
   });
   const { errors, saving, run } = useSave();
 
-  useEffect(() => {
-    if (!id) return;
-    void getTimetable(db, id).then((tt) => tt && setForm(tt));
-  }, [db, id]);
+  // Modification : les champs n'apparaissent qu'une fois l'emploi du temps lu (jamais écrasés).
+  const load = useEditLoad(id, (timetableId) => getTimetable(db, timetableId), setForm);
+  const { dirty } = useDirty(form, load.state === 'ready');
+  const leave = useUnsavedGuard(dirty);
 
   const set = (patch: Partial<TimetableInput>) => setForm((f) => ({ ...f, ...patch }));
 
@@ -50,7 +56,7 @@ export default function TimetableFormScreen() {
     run(async () => {
       if (id) await updateTimetable(db, id, form);
       else await createTimetable(db, form);
-      router.back();
+      leave(goBack);
     });
 
   const remove = async () => {
@@ -65,12 +71,15 @@ export default function TimetableFormScreen() {
     );
     if (!ok) return;
     try {
-      await deleteTimetable(db, id);
-      router.back();
+      await deleteTimetableEverywhere(db, id);
+      leave(goBack);
     } catch (e) {
       showError(userMessageKey(e));
     }
   };
+
+  if (load.state !== 'ready')
+    return <EditLoadView state={load.state} onRetry={load.retry} title={t('timetables.edit')} />;
 
   return (
     <FormScreen
@@ -90,6 +99,7 @@ export default function TimetableFormScreen() {
         value={form.name}
         onChangeText={(name) => set({ name })}
         error={errors.name}
+        limit={fieldLimits.name60}
         placeholder={t('timetables.namePlaceholder')}
         autoFocus={!id}
       />

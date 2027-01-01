@@ -1,5 +1,10 @@
 import { Image } from 'expo-image';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
+
+import { goBack } from '@/components/navigation';
+import { EditLoadView } from '@/components/EditLoadView';
+import { useEditLoad } from '@/hooks/useEditLoad';
+import { useDirty, useUnsavedGuard } from '@/hooks/useUnsavedGuard';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -21,6 +26,7 @@ import {
 import { toIsoDate } from '@/shared/dates';
 import { useDb, useLiveQuery } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
+import { ValidationError } from '@/shared/validation';
 import { useTheme } from '@/shared/theme';
 import {
   AppText,
@@ -31,6 +37,7 @@ import {
   showError,
   TextButton,
   TextField,
+  fieldLimits,
   useSave,
 } from '@/shared/ui';
 
@@ -61,7 +68,7 @@ export default function CheckpointScreen() {
   const [photoPath, setPhotoPath] = useState<string | null>(null);
   const [initialPhoto, setInitialPhoto] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  const { errors, saving, run, setErrors } = useSave();
+  const { errors, saving, run } = useSave();
   // Photo prise mais pas enregistrée : effacée quand on quitte l'écran (rien ne traîne).
   const pending = useRef<{ photo: string | null; initial: string | null; saved: boolean }>({
     photo: null,
@@ -80,17 +87,20 @@ export default function CheckpointScreen() {
     [],
   );
 
-  useEffect(() => {
-    if (!id) return;
-    void getCheckpoint(db, id).then((c) => {
-      if (!c) return;
+  // Modification : les champs n'apparaissent qu'une fois le point lu (jamais écrasés).
+  const load = useEditLoad(
+    id,
+    (checkpointId) => getCheckpoint(db, checkpointId),
+    (c) => {
       setDate(c.date);
       setWeight(c.weightKg === null ? '' : String(c.weightKg).replace('.', ','));
       setPhotoPath(c.photoPath);
       setInitialPhoto(c.photoPath);
       setNote(c.note ?? '');
-    });
-  }, [db, id]);
+    },
+  );
+  const { dirty } = useDirty({ date, weight, photoPath, note }, load.state === 'ready');
+  const leave = useUnsavedGuard(dirty);
 
   const isStart = !id && (existing.data ?? []).length === 0;
   const folder = `progress/${habitId}`;
@@ -110,16 +120,15 @@ export default function CheckpointScreen() {
   const submit = () =>
     run(async () => {
       const weightKg = parseWeight(weight);
-      if (weightKg === undefined) {
-        setErrors({ weightKg: 'validation.invalidWeight' });
-        return;
-      }
+      // Une ValidationError s'affiche sous le champ (un setErrors serait effacé par run).
+      if (weightKg === undefined)
+        throw new ValidationError({ weightKg: 'validation.invalidWeight' });
       const input = { habitId, date, weightKg, photoPath, note };
       if (id) await updateCheckpoint(db, id, input);
       else await createCheckpoint(db, input);
       pending.current.saved = true;
       if (initialPhoto && initialPhoto !== photoPath) deleteLocalFile(initialPhoto);
-      router.back();
+      leave(goBack);
     });
 
   const remove = async () => {
@@ -135,13 +144,18 @@ export default function CheckpointScreen() {
       pending.current.saved = true;
       if (initialPhoto) deleteLocalFile(initialPhoto);
       if (photoPath && photoPath !== initialPhoto) deleteLocalFile(photoPath);
-      router.back();
+      leave(goBack);
     } catch (e) {
       showError(userMessageKey(e));
     }
   };
 
   const hasPhoto = !!photoPath && attachmentExists(photoPath);
+
+  if (load.state !== 'ready')
+    return (
+      <EditLoadView state={load.state} onRetry={load.retry} title={t('bodyProgress.editTitle')} />
+    );
 
   return (
     <FormScreen
@@ -227,7 +241,7 @@ export default function CheckpointScreen() {
         label={t('bodyProgress.weight')}
         value={weight}
         onChangeText={setWeight}
-        keyboardType="decimal-pad"
+        limit={fieldLimits.weight}
         placeholder={t('bodyProgress.weightPlaceholder')}
         error={errors.weightKg}
       />
@@ -244,7 +258,7 @@ export default function CheckpointScreen() {
         value={note}
         onChangeText={setNote}
         placeholder={t('common.optional')}
-        maxLength={300}
+        limit={fieldLimits.note300}
         error={errors.note}
       />
     </FormScreen>

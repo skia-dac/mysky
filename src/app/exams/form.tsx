@@ -1,5 +1,12 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+
+import { takePickedSubject } from '@/components/pickerResult';
+import { goBack, backToList } from '@/components/navigation';
+import { EditLoadView } from '@/components/EditLoadView';
+import { useEditLoad } from '@/hooks/useEditLoad';
+import { askNotificationPermission } from '@/hooks/useNotificationPermission';
+import { useDirty, useUnsavedGuard } from '@/hooks/useUnsavedGuard';
+import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
@@ -28,6 +35,7 @@ import {
   showError,
   TextButton,
   TextField,
+  fieldLimits,
   useSave,
 } from '@/shared/ui';
 
@@ -69,45 +77,60 @@ export default function ExamFormScreen() {
   const { errors, saving, run } = useSave();
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
 
-  useEffect(() => {
-    if (!params.id) return;
-    void getExam(db, params.id).then(
-      (e) =>
-        e &&
-        setForm({
-          ...e,
-          duration: e.durationMinutes ? String(e.durationMinutes) : '',
-          grade: e.grade === null ? '' : String(e.grade),
-          gradeMax: String(e.gradeMax),
-          coefficient: String(e.coefficient),
-        }),
-    );
-  }, [db, params.id]);
+  // Modification : les champs n'apparaissent qu'une fois l'examen lu (jamais écrasés).
+  const load = useEditLoad(
+    params.id,
+    (id) => getExam(db, id),
+    (e) =>
+      setForm({
+        ...e,
+        duration: e.durationMinutes ? String(e.durationMinutes) : '',
+        grade: e.grade === null ? '' : String(e.grade),
+        gradeMax: String(e.gradeMax),
+        coefficient: String(e.coefficient),
+      }),
+  );
+  const { dirty } = useDirty(form, load.state === 'ready');
+  const leave = useUnsavedGuard(dirty);
 
   const toInput = (): ExamInput => {
     const { duration, grade, gradeMax, coefficient, ...rest } = form;
     const trimmed = duration.trim();
     // Texte non numérique → NaN : refusé par la validation avec un message clair.
-    // Les notes acceptent la virgule (« 14,5 »).
-    const num = (v: string) => Number(v.trim().replace(',', '.'));
+    // Les notes acceptent la virgule (« 14,5 ») ; seuls les chiffres sont admis (pas « 1e3 »).
+    const num = (v: string) => {
+      const t = v.trim().replace(/,/g, '.');
+      return /^\d+(\.\d+)?$/.test(t) ? Number(t) : Number.NaN;
+    };
     return {
       ...rest,
-      durationMinutes: trimmed === '' ? null : Number(trimmed),
+      durationMinutes: trimmed === '' ? null : /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN,
       grade: grade.trim() === '' ? null : num(grade),
       gradeMax: gradeMax.trim() === '' ? 20 : num(gradeMax),
       coefficient: coefficient.trim() === '' ? 1 : num(coefficient),
     };
   };
 
+  // Matière créée depuis le sélecteur : elle est sélectionnée au retour.
+  useFocusEffect(
+    useCallback(() => {
+      const id = takePickedSubject();
+      if (id) set({ subjectId: id });
+    }, []),
+  );
+
   const submit = () =>
     run(async () => {
+      const input = toInput();
       if (params.id) {
-        await updateExam(db, params.id, toInput());
-        router.back();
+        await updateExam(db, params.id, input);
+        leave(goBack);
       } else {
-        const id = await createExam(db, toInput());
-        router.replace({ pathname: '/exams/[id]', params: { id } });
+        const id = await createExam(db, input);
+        leave(() => router.replace({ pathname: '/exams/[id]', params: { id } }));
       }
+      // Rappels « 7 jours / 1 jour avant » : sans permission, ils ne sonneraient jamais.
+      if ((input.reminderDays ?? []).length > 0) void askNotificationPermission(db);
     });
 
   const remove = async () => {
@@ -121,11 +144,14 @@ export default function ExamFormScreen() {
     try {
       await deleteExam(db, params.id);
       // Revient à l'onglet d'où l'on vient (l'élément n'existe plus).
-      router.dismissAll();
+      leave(backToList);
     } catch (e) {
       showError(userMessageKey(e));
     }
   };
+
+  if (load.state !== 'ready')
+    return <EditLoadView state={load.state} onRetry={load.retry} title={t('exams.edit')} />;
 
   return (
     <FormScreen
@@ -156,6 +182,7 @@ export default function ExamFormScreen() {
         value={form.title ?? ''}
         onChangeText={(title) => set({ title })}
         error={errors.title}
+        limit={fieldLimits.title80}
         placeholder={t('exams.titlePlaceholder')}
       />
       <View style={{ flexDirection: 'row', gap: spacing.md }}>
@@ -187,7 +214,7 @@ export default function ExamFormScreen() {
             value={form.duration}
             onChangeText={(duration) => set({ duration })}
             error={errors.durationMinutes}
-            keyboardType="number-pad"
+            limit={fieldLimits.duration}
             placeholder="120"
           />
         </View>
@@ -197,6 +224,7 @@ export default function ExamFormScreen() {
             value={form.room ?? ''}
             onChangeText={(room) => set({ room })}
             error={errors.room}
+            limit={fieldLimits.room}
             placeholder={t('common.optional')}
           />
         </View>
@@ -240,6 +268,7 @@ export default function ExamFormScreen() {
         value={form.description ?? ''}
         onChangeText={(description) => set({ description })}
         error={errors.description}
+        limit={fieldLimits.description1000}
         placeholder={t('common.optional')}
         multiline
       />
@@ -254,8 +283,8 @@ export default function ExamFormScreen() {
             value={form.grade}
             onChangeText={(grade) => set({ grade })}
             error={errors.grade}
+            limit={fieldLimits.grade}
             placeholder="—"
-            keyboardType="decimal-pad"
           />
         </View>
         <View style={{ flex: 1 }}>
@@ -264,7 +293,7 @@ export default function ExamFormScreen() {
             value={form.gradeMax}
             onChangeText={(gradeMax) => set({ gradeMax })}
             error={errors.gradeMax}
-            keyboardType="decimal-pad"
+            limit={fieldLimits.gradeMax}
           />
         </View>
         <View style={{ flex: 1 }}>
@@ -273,7 +302,7 @@ export default function ExamFormScreen() {
             value={form.coefficient}
             onChangeText={(coefficient) => set({ coefficient })}
             error={errors.coefficient}
-            keyboardType="decimal-pad"
+            limit={fieldLimits.coefficient}
           />
         </View>
       </View>

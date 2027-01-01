@@ -1,9 +1,15 @@
 import Feather from '@expo/vector-icons/Feather';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+
+import { backToList, goBack } from '@/components/navigation';
+import { EditLoadView } from '@/components/EditLoadView';
+import { useEditLoad } from '@/hooks/useEditLoad';
+import { askNotificationPermission } from '@/hooks/useNotificationPermission';
+import { useDirty, useUnsavedGuard } from '@/hooks/useUnsavedGuard';
 import type { ComponentProps } from 'react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Switch, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useLabels } from '@/hooks/useLabels';
 import {
@@ -28,7 +34,10 @@ import {
   showError,
   TextButton,
   TextField,
+  fieldLimits,
   useSave,
+  Tappable,
+  Toggle,
 } from '@/shared/ui';
 import { deleteHabitEverywhere } from '@/workflows';
 
@@ -57,19 +66,20 @@ export default function HabitFormScreen() {
   const { errors, saving, run } = useSave();
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
 
-  useEffect(() => {
-    if (!params.id) return;
-    void getHabit(db, params.id).then(
-      (h) =>
-        h &&
-        setForm({
-          ...h,
-          weekdays: h.weekdays.length > 0 ? h.weekdays : [1, 2, 3, 4, 5],
-          target: String(h.target),
-          unit: h.unit ?? '',
-        }),
-    );
-  }, [db, params.id]);
+  // Modification : les champs n'apparaissent qu'une fois l'habitude lue (jamais écrasés).
+  const load = useEditLoad(
+    params.id,
+    (id) => getHabit(db, id),
+    (h) =>
+      setForm({
+        ...h,
+        weekdays: h.weekdays.length > 0 ? h.weekdays : [1, 2, 3, 4, 5],
+        target: String(h.target),
+        unit: h.unit ?? '',
+      }),
+  );
+  const { dirty } = useDirty(form, load.state === 'ready');
+  const leave = useUnsavedGuard(dirty);
 
   const toInput = (): HabitInput => {
     const n = Number(form.target.trim() || '1');
@@ -78,17 +88,21 @@ export default function HabitFormScreen() {
 
   const submit = () =>
     run(async () => {
+      const input = toInput();
       if (params.id) {
-        await updateHabit(db, params.id, toInput());
-        router.back();
+        await updateHabit(db, params.id, input);
+        leave(goBack);
       } else {
-        const input = toInput();
         const id = await createHabit(db, input);
-        router.replace({ pathname: '/habits/[id]', params: { id } });
-        // Suivi physique : on propose tout de suite la photo et le poids de départ.
-        if (input.tracksBody)
-          router.push({ pathname: '/habits/checkpoint', params: { habitId: id } });
+        leave(() => {
+          router.replace({ pathname: '/habits/[id]', params: { id } });
+          // Suivi physique : on propose tout de suite la photo et le poids de départ.
+          if (input.tracksBody)
+            router.push({ pathname: '/habits/checkpoint', params: { habitId: id } });
+        });
       }
+      // Rappel à l'heure choisie : sans permission, il ne sonnerait jamais.
+      if (input.reminderTime) void askNotificationPermission(db);
     });
 
   const remove = async () => {
@@ -101,11 +115,14 @@ export default function HabitFormScreen() {
     if (!ok) return;
     try {
       await deleteHabitEverywhere(db, params.id);
-      router.dismissTo('/habits');
+      leave(() => backToList('/(tabs)'));
     } catch (e) {
       showError(userMessageKey(e));
     }
   };
+
+  if (load.state !== 'ready')
+    return <EditLoadView state={load.state} onRetry={load.retry} title={t('habits.edit')} />;
 
   return (
     <FormScreen
@@ -125,6 +142,7 @@ export default function HabitFormScreen() {
         value={form.name}
         onChangeText={(name) => set({ name })}
         error={errors.name}
+        limit={fieldLimits.name60}
         placeholder={t('habits.namePlaceholder')}
         autoFocus={!params.id}
       />
@@ -133,10 +151,10 @@ export default function HabitFormScreen() {
           {habitIcons.map((icon) => {
             const on = form.icon === icon;
             return (
-              <Pressable
+              <Tappable
                 key={icon}
-                accessibilityRole="button"
-                accessibilityLabel={icon}
+                accessibilityRole="radio"
+                accessibilityLabel={t(`habits.iconName.${icon}`)}
                 accessibilityState={{ selected: on }}
                 onPress={() => set({ icon })}
                 style={{
@@ -155,20 +173,20 @@ export default function HabitFormScreen() {
                   size={20}
                   color={on ? colors.primary : colors.text}
                 />
-              </Pressable>
+              </Tappable>
             );
           })}
         </View>
       </FieldShell>
       <FieldShell label={t('habits.color')}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-          {subjectColors.map((c) => {
+          {subjectColors.map((c, i) => {
             const on = form.colorId === c.id;
             return (
-              <Pressable
+              <Tappable
                 key={c.id}
-                accessibilityRole="button"
-                accessibilityLabel={c.id}
+                accessibilityRole="radio"
+                accessibilityLabel={t('subjects.colorName', { n: i + 1 })}
                 accessibilityState={{ selected: on }}
                 onPress={() => set({ colorId: c.id })}
                 style={{
@@ -186,6 +204,7 @@ export default function HabitFormScreen() {
       </FieldShell>
       <FieldShell label={t('habits.frequency')} error={errors.weekdays}>
         <Segmented
+          accessibilityLabel={t('habits.frequency')}
           value={form.frequency ?? 'daily'}
           onChange={(frequency) => set({ frequency })}
           options={habitFrequencies.map((f) => ({ value: f, label: t(`habits.freq.${f}`) }))}
@@ -208,7 +227,7 @@ export default function HabitFormScreen() {
       {form.frequency === 'weekly' ? (
         <ChoiceChips
           label={t('habits.timesPerWeek')}
-          options={[1, 2, 3, 4, 5, 6].map((n) => ({ value: n, label: String(n) }))}
+          options={[1, 2, 3, 4, 5, 6, 7].map((n) => ({ value: n, label: String(n) }))}
           selected={[form.timesPerWeek ?? 1]}
           onToggle={(timesPerWeek) => set({ timesPerWeek })}
         />
@@ -220,7 +239,7 @@ export default function HabitFormScreen() {
             value={form.target}
             onChangeText={(target) => set({ target })}
             error={errors.target}
-            keyboardType="number-pad"
+            limit={fieldLimits.habitTarget}
             hint={t('habits.targetHint')}
           />
         </View>
@@ -229,6 +248,8 @@ export default function HabitFormScreen() {
             label={t('habits.unit')}
             value={form.unit ?? ''}
             onChangeText={(unit) => set({ unit })}
+            error={errors.unit}
+            limit={fieldLimits.unit}
             placeholder={t('habits.unitPlaceholder')}
             editable={Number(form.target) > 1}
           />
@@ -242,31 +263,29 @@ export default function HabitFormScreen() {
         onChange={(reminderTime) => set({ reminderTime })}
       />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-        <View style={{ flex: 1, gap: 2 }}>
+        <View style={{ flex: 1, gap: spacing.xxs }}>
           <AppText variant="bodyStrong">{t('habits.autoStudy')}</AppText>
           <AppText variant="caption" color="muted">
             {t('habits.autoStudyHint')}
           </AppText>
         </View>
-        <Switch
+        <Toggle
           accessibilityLabel={t('habits.autoStudy')}
           value={form.autoStudy ?? false}
           onValueChange={(autoStudy) => set({ autoStudy })}
-          trackColor={{ true: colors.success, false: colors.border }}
         />
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-        <View style={{ flex: 1, gap: 2 }}>
+        <View style={{ flex: 1, gap: spacing.xxs }}>
           <AppText variant="bodyStrong">{t('bodyProgress.toggle')}</AppText>
           <AppText variant="caption" color="muted">
             {t('bodyProgress.toggleHint')}
           </AppText>
         </View>
-        <Switch
+        <Toggle
           accessibilityLabel={t('bodyProgress.toggle')}
           value={form.tracksBody ?? false}
           onValueChange={(tracksBody) => set({ tracksBody })}
-          trackColor={{ true: colors.success, false: colors.border }}
         />
       </View>
     </FormScreen>

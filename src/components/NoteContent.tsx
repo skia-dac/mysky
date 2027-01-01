@@ -1,9 +1,9 @@
 import Feather from '@expo/vector-icons/Feather';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { parseBlocks, type Inline } from '@/modules/productivity';
-import { minTouchSize, useTheme } from '@/shared/theme';
-import { AppText } from '@/shared/ui';
+import { fonts, minTouchSize, useTheme } from '@/shared/theme';
+import { AppText, Tappable } from '@/shared/ui';
 
 type Props = {
   content: string;
@@ -24,10 +24,16 @@ function Inlines({
         <AppText
           key={k}
           variant={variant}
-          style={{
-            fontWeight: i.bold ? '700' : undefined,
-            fontStyle: i.italic ? 'italic' : undefined,
-          }}
+          // Polices chargées graisse par graisse : on choisit la famille, pas `fontWeight`.
+          style={
+            i.bold && i.italic
+              ? { fontFamily: fonts.bodyBoldItalic }
+              : i.bold
+                ? { fontFamily: fonts.bodyBold }
+                : i.italic
+                  ? { fontFamily: fonts.bodyItalic }
+                  : undefined
+          }
         >
           {i.text}
         </AppText>
@@ -69,7 +75,7 @@ export function NoteContent({ content, onToggleCheck }: Props) {
             );
           case 'check':
             return (
-              <Pressable
+              <Tappable
                 key={i}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: b.checked }}
@@ -105,7 +111,7 @@ export function NoteContent({ content, onToggleCheck }: Props) {
                     {b.inlines.map((x) => x.text).join('')}
                   </AppText>
                 </View>
-              </Pressable>
+              </Tappable>
             );
           default:
             return (

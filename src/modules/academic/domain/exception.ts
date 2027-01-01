@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { timeToMinutes, type IsoDate } from '@/shared/dates';
+import { fieldLimits } from '@/shared/fieldLimits';
 import { isoDate, optionalText, optionalTime, requiredId } from '@/shared/validation';
 
 export const exceptionKinds = ['cancelled', 'modified'] as const;
@@ -31,10 +32,10 @@ export const occurrenceOverrideSchema = z
     newDate: isoDate.nullable().optional(),
     newStartTime: optionalTime,
     newEndTime: optionalTime,
-    newRoom: optionalText(40),
-    newTeacher: optionalText(80),
-    newTitle: optionalText(80),
-    note: optionalText(500),
+    newRoom: optionalText(fieldLimits.room.max),
+    newTeacher: optionalText(fieldLimits.teacher.max),
+    newTitle: optionalText(fieldLimits.title80.max),
+    note: optionalText(fieldLimits.description500.max),
   })
   .superRefine((o, ctx) => {
     if (
@@ -47,3 +48,16 @@ export const occurrenceOverrideSchema = z
   });
 
 export type OccurrenceOverrideInput = z.input<typeof occurrenceOverrideSchema>;
+
+/**
+ * Une heure laissée vide reprend celle de la série : la fin effective doit rester après le début
+ * effectif (ex. série 08:00–10:00, nouvelle fin 07:30 → refusé même sans nouveau début).
+ */
+export function overrideEndAfterStart(
+  series: { startTime: string; endTime: string },
+  override: { newStartTime?: string | null; newEndTime?: string | null },
+): boolean {
+  const start = override.newStartTime || series.startTime;
+  const end = override.newEndTime || series.endTime;
+  return timeToMinutes(end) > timeToMinutes(start);
+}

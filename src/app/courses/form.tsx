@@ -1,28 +1,34 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+
+import { takePickedSubject } from '@/components/pickerResult';
+import { goBack, backToList } from '@/components/navigation';
+import { EditLoadView } from '@/components/EditLoadView';
+import { useEditLoad } from '@/hooks/useEditLoad';
+import { askNotificationPermission } from '@/hooks/useNotificationPermission';
+import { useDirty, useUnsavedGuard } from '@/hooks/useUnsavedGuard';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import { subjectOptions } from '@/components/SubjectOptions';
 import { useLabels } from '@/hooks/useLabels';
 import { useSubjects } from '@/hooks/useSubjects';
-import { courseReminderOptions } from '@/modules/identity';
+import { courseReminderOptions, getNotificationPreferences } from '@/modules/identity';
 import {
   activeTimetable,
   courseInputSchema,
   courseTypes,
   createCourse,
-  deleteCourse,
   getCourseSeries,
   listTimetables,
   occurrencesInRange,
-  splitSeries,
   updateCourse,
   type CourseInput,
 } from '@/modules/academic';
 import { addDaysIso, isoWeekday, toIsoDate } from '@/shared/dates';
 import { useDb, useLiveQuery } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
+import { logger } from '@/shared/logger';
 import { formatShortDate } from '@/shared/format';
 import { useTheme } from '@/shared/theme';
 import {
@@ -37,8 +43,10 @@ import {
   showError,
   TextButton,
   TextField,
+  fieldLimits,
   useSave,
 } from '@/shared/ui';
+import { deleteCourseEverywhere, splitSeriesEverywhere } from '@/workflows';
 
 type Form = Omit<CourseInput, 'weekday'> & { weekday: number };
 
@@ -79,16 +87,23 @@ export default function CourseFormScreen() {
   });
   const { errors, saving, run } = useSave();
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
+  // Modification : les champs n'apparaissent qu'une fois le cours lu (jamais écrasés).
+  const load = useEditLoad(
+    params.id,
+    (id) => getCourseSeries(db, id),
+    (c) => setForm({ ...c, startDate: c.validFrom, endDate: c.validUntil }),
+  );
+  // Création : état de départ connu une fois l'emploi du temps choisi.
+  const [createReady, setCreateReady] = useState(false);
+  const ready = params.id ? load.state === 'ready' : createReady;
+  const { dirty } = useDirty(form, ready);
+  const leave = useUnsavedGuard(dirty);
 
-  // Modification : on charge le cours. Création : on part de l'emploi du temps choisi ou actif.
+  // Création : on part de l'emploi du temps choisi ou actif.
   useEffect(() => {
+    if (params.id) return;
     let active = true;
     void (async () => {
-      if (params.id) {
-        const c = await getCourseSeries(db, params.id);
-        if (active && c) setForm({ ...c, startDate: c.validFrom, endDate: c.validUntil });
-        return;
-      }
       const all = await listTimetables(db);
       const tt = all.find((x) => x.id === params.timetableId) ?? activeTimetable(all, baseDay);
       if (active && tt) {
@@ -99,7 +114,11 @@ export default function CourseFormScreen() {
           endDate: tt.validUntil,
         }));
       }
-    })();
+      if (active) setCreateReady(true);
+    })().catch((e: unknown) => {
+      logger.error(e, { where: 'courseFormTimetable' });
+      if (active) setCreateReady(true);
+    });
     return () => {
       active = false;
     };
@@ -140,12 +159,33 @@ export default function CourseFormScreen() {
     });
   }, [form, labels, t]);
 
+  // Matière créée depuis le sélecteur : elle est sélectionnée au retour.
+  const choose = useRef(chooseSubject);
+  useEffect(() => {
+    choose.current = chooseSubject;
+  });
+  useFocusEffect(
+    useCallback(() => {
+      const id = takePickedSubject();
+      if (id) choose.current(id);
+    }, []),
+  );
+
   const submit = () =>
     run(async () => {
-      if (params.id && following) await splitSeries(db, params.id, params.date as string, form);
+      if (params.id && following)
+        await splitSeriesEverywhere(db, params.id, params.date as string, form);
       else if (params.id) await updateCourse(db, params.id, form);
       else await createCourse(db, form);
-      router.back();
+      leave(goBack);
+      // Rappel avant le cours (le sien ou celui des réglages) ou fin de cours : sans permission,
+      // ils ne sonneraient jamais.
+      void getNotificationPreferences(db)
+        .then((prefs) => {
+          const before = prefs.courses && (form.reminderMinutes ?? prefs.courseReminderMinutes) > 0;
+          if (before || prefs.endOfCourse) return askNotificationPermission(db);
+        })
+        .catch((e: unknown) => logger.error(e, { where: 'coursePermission' }));
     });
 
   const remove = async () => {
@@ -159,15 +199,18 @@ export default function CourseFormScreen() {
     );
     if (!ok) return;
     try {
-      await deleteCourse(db, params.id);
+      await deleteCourseEverywhere(db, params.id);
       // Revient à l'onglet d'où l'on vient (l'élément n'existe plus).
-      router.dismissAll();
+      leave(backToList);
     } catch (e) {
       showError(userMessageKey(e));
     }
   };
 
   const weekly = form.recurrence === 'weekly';
+
+  if (params.id && load.state !== 'ready')
+    return <EditLoadView state={load.state} onRetry={load.retry} title={t('courses.edit')} />;
 
   return (
     <FormScreen
@@ -213,6 +256,7 @@ export default function CourseFormScreen() {
           {t('courses.recurrence')}
         </AppText>
         <Segmented
+          accessibilityLabel={t('courses.recurrence')}
           value={form.recurrence}
           onChange={(recurrence) => set({ recurrence })}
           options={[
@@ -317,6 +361,7 @@ export default function CourseFormScreen() {
             value={form.room ?? ''}
             onChangeText={(room) => set({ room })}
             error={errors.room}
+            limit={fieldLimits.room}
             placeholder={t('common.optional')}
           />
         </View>
@@ -326,6 +371,7 @@ export default function CourseFormScreen() {
             value={form.teacher ?? ''}
             onChangeText={(teacher) => set({ teacher })}
             error={errors.teacher}
+            limit={fieldLimits.teacher}
             placeholder={t('common.optional')}
           />
         </View>
@@ -347,6 +393,7 @@ export default function CourseFormScreen() {
         value={form.title ?? ''}
         onChangeText={(title) => set({ title })}
         error={errors.title}
+        limit={fieldLimits.title80}
         placeholder={t('common.optional')}
       />
       <TextField
@@ -354,6 +401,7 @@ export default function CourseFormScreen() {
         value={form.description ?? ''}
         onChangeText={(description) => set({ description })}
         error={errors.description}
+        limit={fieldLimits.description500}
         placeholder={t('common.optional')}
         multiline
       />

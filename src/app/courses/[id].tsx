@@ -1,5 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+
+import { goBack } from '@/components/navigation';
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -9,8 +11,6 @@ import { useSubjects } from '@/hooks/useSubjects';
 import {
   cancelOccurrence,
   colorOf,
-  deleteCourse,
-  endSeriesBefore,
   getCourseException,
   getCourseSeries,
   restoreOccurrence,
@@ -18,6 +18,7 @@ import {
 import { NoteCard } from '@/components/NoteCard';
 import { listNotes } from '@/modules/productivity';
 import { fromIsoDate, toIsoDate } from '@/shared/dates';
+import { deleteCourseEverywhere, endCourseSeriesEverywhere } from '@/workflows';
 import { useDb, useLiveQuery } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
 import { formatDate, formatLongDate, formatShortDate } from '@/shared/format';
@@ -35,6 +36,7 @@ import {
   showError,
   TextButton,
   type ChoiceOption,
+  LoadingScreen,
 } from '@/shared/ui';
 
 export default function CourseDetailScreen() {
@@ -52,16 +54,13 @@ export default function CourseDetailScreen() {
   );
 
   const notes = useLiveQuery(
-    async (d) =>
-      (await listNotes(d)).filter(
-        (n) => n.courseSeriesId === id && (!date || n.courseDate === date),
-      ),
+    (d) => listNotes(d, { courseSeriesId: id, courseDate: date || undefined }),
     ['notes'],
     [id, date],
   );
 
   const [sheet, setSheet] = useState<'edit' | 'delete' | null>(null);
-  if (course.loading || exception.loading) return null;
+  if (course.loading || exception.loading) return <LoadingScreen />;
   const c = course.data;
   if (!c) return <EmptyState icon="alert-circle" title={t('errors.itemNotFound')} />;
 
@@ -88,7 +87,6 @@ export default function CourseDetailScreen() {
       : formatLongDate(fromIsoDate(c.validFrom), labels.lang);
   const fail = (e: unknown) => showError(userMessageKey(e));
 
-  /** Modifier : une seule séance, cette séance et les suivantes, ou toute la série (§27). */
   /** Modifier ou supprimer : une seule séance, cette séance et les suivantes, ou toute la série (§27, §28). */
 
   const deleteAll = async () => {
@@ -99,7 +97,18 @@ export default function CourseDetailScreen() {
         : t('courses.deleteOnce'),
       t('common.delete'),
     );
-    if (ok) deleteCourse(db, c.id).then(() => router.dismissAll(), fail);
+    if (ok) deleteCourseEverywhere(db, c.id).then(() => goBack(), fail);
+  };
+
+  /** « Ce cours et les suivants » : la série s'arrête la veille (§28), après confirmation. */
+  const deleteFollowing = async () => {
+    if (!date) return;
+    const ok = await confirmDestructive(
+      t('courses.deleteTitle'),
+      t('occurrence.deleteFollowingMessage', { date: formatShortDate(date, labels.lang) }),
+      t('common.delete'),
+    );
+    if (ok) endCourseSeriesEverywhere(db, c.id, date).then(() => goBack(), fail);
   };
 
   const edit = () => {
@@ -115,16 +124,19 @@ export default function CourseDetailScreen() {
   const editOptions: ChoiceOption[] = [
     {
       label: t('occurrence.scopeThis'),
+      afterDismiss: true,
       onPress: () =>
         router.push({ pathname: '/courses/occurrence', params: { seriesId: c.id, date } }),
     },
     {
       label: t('occurrence.scopeFollowing'),
+      afterDismiss: true,
       onPress: () =>
         router.push({ pathname: '/courses/form', params: { id: c.id, scope: 'following', date } }),
     },
     {
       label: t('occurrence.scopeAll'),
+      afterDismiss: true,
       onPress: () => router.push({ pathname: '/courses/form', params: { id: c.id, scope: 'all' } }),
     },
   ];
@@ -132,17 +144,22 @@ export default function CourseDetailScreen() {
   const deleteOptions: ChoiceOption[] = [
     {
       label: t('occurrence.scopeThis'),
+      afterDismiss: true,
       hint: t('occurrence.deleteThisHint'),
       onPress: () => void cancel(),
     },
     {
       label: t('occurrence.scopeFollowing'),
+      afterDismiss: true,
       destructive: true,
-      onPress: () => {
-        if (date) endSeriesBefore(db, c.id, date).then(() => router.back(), fail);
-      },
+      onPress: () => void deleteFollowing(),
     },
-    { label: t('occurrence.scopeAll'), destructive: true, onPress: () => void deleteAll() },
+    {
+      label: t('occurrence.scopeAll'),
+      afterDismiss: true,
+      destructive: true,
+      onPress: () => void deleteAll(),
+    },
   ];
 
   const cancel = async () => {
@@ -264,7 +281,7 @@ export default function CourseDetailScreen() {
         onPress={() =>
           router.push({
             pathname: '/work/form',
-            params: { kind: 'assignment', subjectId: c.subjectId, fromCourse: '1' },
+            params: { subjectId: c.subjectId, fromCourse: '1' },
           })
         }
       />

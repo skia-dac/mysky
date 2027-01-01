@@ -2,11 +2,13 @@ import Feather from '@expo/vector-icons/Feather';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { eventHref } from '@/components/eventHref';
 import { calendarItemKey, CalendarItemRow } from '@/components/CalendarItemRow';
 import { ExportCalendarButton } from '@/components/ExportCalendarButton';
+import { ProfileButton } from '@/components/ProfileButton';
+import { QuickAddMenu } from '@/components/QuickAddMenu';
 import { SearchButton } from '@/components/SearchButton';
 import { WeekHoursGrid } from '@/components/WeekHoursGrid';
 import { useLabels } from '@/hooks/useLabels';
@@ -15,10 +17,13 @@ import { useWeekStart } from '@/hooks/useWeekStart';
 import {
   calendarDays,
   calendarFilters,
+  calendarStep,
   filterItems,
+  quickAddDay,
   useAgendaData,
   type CalendarFilter,
   type CalendarItem,
+  type CalendarViewMode,
   type MoveTarget,
 } from '@/projections';
 import {
@@ -42,16 +47,20 @@ import {
   ChoiceChips,
   confirmAction,
   EmptyState,
-  Fab,
+  FAB_CLEARANCE,
+  loadStateOf,
   Screen,
   Segmented,
   SectionHeader,
   showError,
   showInfo,
+  StateView,
+  Tappable,
+  useLargeText,
 } from '@/shared/ui';
 import { moveCalendarItem } from '@/workflows';
 
-type ViewMode = 'day' | 'week' | 'hours' | 'month';
+type ViewMode = CalendarViewMode;
 const viewModes: readonly ViewMode[] = ['day', 'week', 'hours', 'month'];
 
 function monthGrid(anyDay: IsoDate, weekStartDay: number): IsoDate[] {
@@ -62,6 +71,7 @@ function monthGrid(anyDay: IsoDate, weekStartDay: number): IsoDate[] {
 
 export default function CalendarScreen() {
   const { t } = useTranslation();
+  const large = useLargeText();
   const labels = useLabels();
   const { colors, spacing } = useTheme();
   const now = useNow(60_000);
@@ -73,7 +83,6 @@ export default function CalendarScreen() {
   );
   const [shown, setShown] = useState<ReadonlySet<CalendarFilter>>(new Set(calendarFilters));
   const [selected, setSelected] = useState<IsoDate>(today);
-  const agenda = useAgendaData();
   const spaces = useSpaces();
   const study = spaces.has('study');
   // Sans Études : ni cours, ni examens, ni révisions à filtrer.
@@ -89,6 +98,10 @@ export default function CalendarScreen() {
     }
     return { from: weekStart, to: addDaysIso(weekStart, 6) };
   }, [mode, selected, weekStart, weekStartDay]);
+  // La période lue couvre les jours affichés, même loin dans le passé ou l'avenir.
+  const agenda = useAgendaData({ range });
+  // Ni données ni erreur : chargement ; échec : un vrai message et « Réessayer », jamais « Rien ».
+  const agendaState = loadStateOf(agenda);
 
   const days = useMemo(() => {
     if (!agenda.data) return new Map<IsoDate, CalendarItem[]>();
@@ -128,11 +141,12 @@ export default function CalendarScreen() {
     }
   };
 
-  const move = async (item: CalendarItem, to: MoveTarget) => {
+  /** Déplace un élément ; `false` si rien n'a bougé (refusé, annulé, échec). */
+  const move = async (item: CalendarItem, to: MoveTarget): Promise<boolean> => {
     if (item.kind === 'event' && isSlotEvent(item.event)) {
       // Séance d'un créneau fixe : elle se change dans « Mon planning » (toutes les semaines).
       showInfo(t('planning.slotMoveTitle'), t('planning.slotMoveMessage'));
-      return;
+      return false;
     }
     if (item.kind === 'course') {
       // Un cours revient chaque semaine : on précise que seule cette séance bouge.
@@ -144,19 +158,18 @@ export default function CalendarScreen() {
         }),
         t('calendar.moveConfirm'),
       );
-      if (!ok) return;
+      if (!ok) return false;
     }
-    await moveCalendarItem(db, item, to).catch((e: unknown) => showError(userMessageKey(e)));
+    try {
+      await moveCalendarItem(db, item, to);
+      return true;
+    } catch (e) {
+      showError(userMessageKey(e));
+      return false;
+    }
   };
 
-  const step = (dir: 1 | -1) => {
-    if (mode === 'month') {
-      const d = fromIsoDate(selected);
-      d.setDate(1);
-      d.setMonth(d.getMonth() + dir);
-      setSelected(toIsoDate(d));
-    } else setSelected(addDaysIso(selected, dir * 7));
-  };
+  const step = (dir: 1 | -1) => setSelected(calendarStep(mode, selected, dir));
 
   const dayList = (day: IsoDate) => {
     const items = days.get(day) ?? [];
@@ -173,10 +186,12 @@ export default function CalendarScreen() {
     );
   };
 
+  const stepUnit = mode === 'day' ? 'day' : mode === 'month' ? 'month' : 'week';
   const navButton = (icon: 'chevron-left' | 'chevron-right', dir: 1 | -1) => (
-    <Pressable
+    <Tappable
       accessibilityRole="button"
-      accessibilityLabel={dir === -1 ? t('calendar.previous') : t('calendar.next')}
+      // Le libellé dit le pas : « Jour précédent », « Semaine suivante », « Mois précédent ».
+      accessibilityLabel={t(`calendar.${dir === -1 ? 'previous' : 'next'}Step.${stepUnit}`)}
       onPress={() => step(dir)}
       style={{
         width: minTouchSize,
@@ -186,58 +201,76 @@ export default function CalendarScreen() {
       }}
     >
       <Feather name={icon} size={24} color={colors.primary} />
-    </Pressable>
+    </Tappable>
   );
 
   return (
     <View style={{ flex: 1 }}>
       <Screen
-        title={formatMonthYear(selected, labels.lang)}
+        title={t('tabs.calendar')}
+        subtitle={formatMonthYear(selected, labels.lang)}
         actions={
           <>
             <ExportCalendarButton data={agenda.data} subjects={byId} />
             <SearchButton />
+            <ProfileButton />
           </>
         }
       >
-        <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'center' }}>
-          <View style={{ flex: 1 }}>
+        {/* Très grand texte : les 4 choix prennent toute la largeur, les icônes passent dessous. */}
+        <View
+          style={{
+            flexDirection: large ? 'column' : 'row',
+            gap: spacing.sm,
+            alignItems: large ? 'stretch' : 'center',
+          }}
+        >
+          <View style={large ? undefined : { flex: 1 }}>
             <Segmented
+              accessibilityLabel={t('calendar.viewMode')}
               value={mode}
               onChange={setMode}
               options={viewModes.map((m) => ({ value: m, label: t(`calendar.${m}`) }))}
             />
           </View>
-          {spaces.has('work') || spaces.has('personal') ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('planning.title')}
-              onPress={() => router.push('/planning')}
-              style={{
-                width: minTouchSize,
-                height: minTouchSize,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Feather name="repeat" size={22} color={colors.primary} />
-            </Pressable>
-          ) : null}
-          {study ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('calendar.timetables')}
-              onPress={() => router.push('/timetables')}
-              style={{
-                width: minTouchSize,
-                height: minTouchSize,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Feather name="grid" size={22} color={colors.primary} />
-            </Pressable>
-          ) : null}
+          <View
+            style={{
+              flexDirection: 'row',
+              gap: spacing.sm,
+              justifyContent: 'flex-end',
+            }}
+          >
+            {spaces.has('work') || spaces.has('personal') ? (
+              <Tappable
+                accessibilityRole="button"
+                accessibilityLabel={t('planning.title')}
+                onPress={() => router.push('/planning')}
+                style={{
+                  width: minTouchSize,
+                  height: minTouchSize,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Feather name="repeat" size={22} color={colors.primary} />
+              </Tappable>
+            ) : null}
+            {study ? (
+              <Tappable
+                accessibilityRole="button"
+                accessibilityLabel={t('calendar.timetables')}
+                onPress={() => router.push('/timetables')}
+                style={{
+                  width: minTouchSize,
+                  height: minTouchSize,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Feather name="grid" size={22} color={colors.primary} />
+              </Tappable>
+            ) : null}
+          </View>
         </View>
 
         <View
@@ -245,11 +278,20 @@ export default function CalendarScreen() {
         >
           {navButton('chevron-left', -1)}
           {selected !== today ? (
-            <Pressable accessibilityRole="button" onPress={() => setSelected(today)} hitSlop={10}>
+            <Tappable
+              accessibilityRole="button"
+              onPress={() => setSelected(today)}
+              style={{
+                minHeight: minTouchSize,
+                paddingHorizontal: spacing.md,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
               <AppText variant="bodyStrong" color="primary">
                 {t('calendar.goToday')}
               </AppText>
-            </Pressable>
+            </Tappable>
           ) : null}
           {navButton('chevron-right', 1)}
         </View>
@@ -284,7 +326,9 @@ export default function CalendarScreen() {
           />
         )}
 
-        {mode === 'hours' ? (
+        {agendaState !== 'ready' ? (
+          <StateView state={agendaState} onRetry={agenda.retry} />
+        ) : mode === 'hours' ? (
           <>
             <AppText variant="caption" color="muted">
               {t('calendar.hoursHint')}
@@ -295,7 +339,7 @@ export default function CalendarScreen() {
               days={days}
               subjects={byId}
               onOpen={open}
-              onMove={(item, to) => void move(item, to)}
+              onMove={move}
             />
           </>
         ) : mode === 'week' ? (
@@ -315,12 +359,11 @@ export default function CalendarScreen() {
             {dayList(selected)}
           </>
         )}
-        <View style={{ height: 80 }} />
+        <View style={{ height: FAB_CLEARANCE }} />
       </Screen>
-      <Fab
-        accessibilityLabel={t('add.title')}
-        onPress={() => router.push({ pathname: '/add', params: { date: selected } })}
-      />
+      {/* Comme sur Aujourd'hui : le « + » ouvre un menu, ajouts datés du jour choisi (vue Heures :
+          aujourd'hui ou le premier jour de la semaine affichée, voir quickAddDay). */}
+      <QuickAddMenu date={quickAddDay(mode, selected, weekStart, today)} />
     </View>
   );
 }
@@ -342,15 +385,23 @@ function DayCell({
   isOff,
   dimmed,
 }: DayPickerProps & { day: IsoDate; dimmed?: boolean }) {
+  const { t } = useTranslation();
   const labels = useLabels();
-  const { colors, radius } = useTheme();
+  const { colors, radius, spacing } = useTheme();
   const isSelected = day === selected;
   const isToday = day === today;
   return (
-    <Pressable
+    <Tappable
       accessibilityRole="button"
       accessibilityState={{ selected: isSelected }}
-      accessibilityLabel={formatLongDate(fromIsoDate(day), labels.lang)}
+      accessibilityLabel={[
+        formatLongDate(fromIsoDate(day), labels.lang),
+        isToday ? t('calendar.todayCell') : null,
+        isOff(day) ? t('calendar.offCell') : null,
+        hasItems(day) ? t('calendar.hasItemsCell') : null,
+      ]
+        .filter(Boolean)
+        .join(', ')}
       onPress={() => onSelect(day)}
       style={{
         flex: 1,
@@ -358,7 +409,7 @@ function DayCell({
         borderRadius: radius.md,
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 2,
+        gap: spacing.xxs,
         backgroundColor: isSelected
           ? colors.primary
           : isOff(day)
@@ -384,7 +435,7 @@ function DayCell({
             : 'transparent',
         }}
       />
-    </Pressable>
+    </Tappable>
   );
 }
 
@@ -407,7 +458,7 @@ function WeekStrip({ start, ...rest }: DayPickerProps & { start: IsoDate }) {
   return (
     <Card style={{ padding: spacing.sm, gap: spacing.xs }}>
       <WeekdayHeader />
-      <View style={{ flexDirection: 'row', gap: 2 }}>
+      <View style={{ flexDirection: 'row', gap: spacing.xxs }}>
         {Array.from({ length: 7 }, (_, i) => addDaysIso(start, i)).map((day) => (
           <DayCell key={day} day={day} {...rest} />
         ))}
@@ -425,7 +476,7 @@ function MonthGrid(props: DayPickerProps) {
     <Card style={{ padding: spacing.sm, gap: spacing.xs }}>
       <WeekdayHeader />
       {[0, 1, 2, 3, 4, 5].map((row) => (
-        <View key={row} style={{ flexDirection: 'row', gap: 2 }}>
+        <View key={row} style={{ flexDirection: 'row', gap: spacing.xxs }}>
           {grid.slice(row * 7, row * 7 + 7).map((day) => (
             <DayCell key={day} day={day} {...props} dimmed={day.slice(0, 7) !== month} />
           ))}

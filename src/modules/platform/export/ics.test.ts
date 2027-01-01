@@ -1,6 +1,6 @@
 import type { TodayData } from '@/projections';
 
-import { buildIcs, icsEscape } from './ics';
+import { buildIcs, fold, icsEscape } from './ics';
 
 const now = new Date(2026, 8, 23, 10, 0);
 const data: TodayData = {
@@ -120,7 +120,7 @@ describe('export .ics', () => {
     expect(ics).toContain('UID:course-c1-2026-09-23@mysky');
     expect(ics).toContain('DTSTART:20260923T090000');
     expect(ics).toContain('LOCATION:B12');
-    expect(ics).toContain('SUMMARY:Examen : Partiel\\, chap. 1\;2');
+    expect(ics).toContain('SUMMARY:Examen : Partiel\\, chap. 1\\;2');
     expect(ics).toContain('DTEND:20261012T103000');
     expect(ics).toContain('DTSTART;VALUE=DATE:20260925');
     expect(ics).toContain('SUMMARY:Devoir : Étude de cas');
@@ -132,7 +132,22 @@ describe('export .ics', () => {
   });
 
   it('échappe le texte et plie les longues lignes', () => {
-    expect(icsEscape('a,b;c\nd')).toBe('a\\,b\;c\\nd');
+    expect(icsEscape('a,b;c\nd')).toBe('a\\,b\\;c\\nd');
+    // Un retour Windows ne laisse jamais un \r isolé (il casserait la structure du fichier).
+    expect(icsEscape('a\r\nb')).toBe('a\\nb');
     for (const line of ics.split('\r\n')) expect(line.length).toBeLessThanOrEqual(75);
+  });
+
+  it('plie à 75 octets (pas 75 caractères) sans couper un caractère accentué ou un emoji', () => {
+    const bytes = (s: string) => new TextEncoder().encode(s).length;
+    const long = `DESCRIPTION:${'é'.repeat(60)}🎓${'à'.repeat(40)}`;
+    const folded = fold(long);
+    const lines = folded.split('\r\n');
+    expect(lines.length).toBeGreaterThan(2);
+    for (const line of lines) expect(bytes(line)).toBeLessThanOrEqual(75);
+    for (const line of lines.slice(1)) expect(line.startsWith(' ')).toBe(true);
+    // Dépliée, la ligne est intacte : aucun caractère n'a été coupé en deux.
+    expect(folded.replace(/\r\n /g, '')).toBe(long);
+    expect(fold('SUMMARY:court')).toBe('SUMMARY:court');
   });
 });

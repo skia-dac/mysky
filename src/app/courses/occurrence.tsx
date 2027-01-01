@@ -1,10 +1,16 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Stack, useLocalSearchParams } from 'expo-router';
+
+import { goBack } from '@/components/navigation';
+import { EditLoadView } from '@/components/EditLoadView';
+import { useEditLoad } from '@/hooks/useEditLoad';
+import { useDirty, useUnsavedGuard } from '@/hooks/useUnsavedGuard';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import {
   getCourseException,
+  getCourseSeries,
   overrideOccurrence,
   type OccurrenceOverrideInput,
 } from '@/modules/academic';
@@ -12,7 +18,7 @@ import { useDb } from '@/shared/db';
 import { formatLongDate } from '@/shared/format';
 import { fromIsoDate } from '@/shared/dates';
 import { useTheme } from '@/shared/theme';
-import { AppText, DateTimeField, FormScreen, TextField, useSave } from '@/shared/ui';
+import { AppText, DateTimeField, FormScreen, TextField, fieldLimits, useSave } from '@/shared/ui';
 
 /** « Modifier uniquement ce cours » (§27 option 1) : un champ vide garde la valeur de la série. */
 export default function OccurrenceFormScreen() {
@@ -33,17 +39,35 @@ export default function OccurrenceFormScreen() {
   const { errors, saving, run } = useSave();
   const set = (patch: Partial<OccurrenceOverrideInput>) => setForm((f) => ({ ...f, ...patch }));
 
-  useEffect(() => {
-    void getCourseException(db, seriesId, date).then((ex) => {
-      if (ex && ex.kind === 'modified') set({ ...ex });
-    });
-  }, [db, seriesId, date]);
+  // Les champs n'apparaissent qu'une fois la séance lue : un cours supprimé est « introuvable »,
+  // une modification déjà faite remplit le formulaire (jamais par-dessus une saisie).
+  const load = useEditLoad(
+    seriesId ? `${seriesId}:${date}` : undefined,
+    async () => {
+      const [series, ex] = await Promise.all([
+        getCourseSeries(db, seriesId),
+        getCourseException(db, seriesId, date),
+      ]);
+      if (!series) return null;
+      return { ex: ex && ex.kind === 'modified' ? ex : null };
+    },
+    ({ ex }) => {
+      if (ex) set({ ...ex });
+    },
+  );
+  const { dirty } = useDirty(form, load.state === 'ready');
+  const leave = useUnsavedGuard(dirty);
 
   const submit = () =>
     run(async () => {
       await overrideOccurrence(db, form);
-      router.back();
+      leave(goBack);
     });
+
+  if (load.state !== 'ready')
+    return (
+      <EditLoadView state={load.state} onRetry={load.retry} title={t('occurrence.editTitle')} />
+    );
 
   return (
     <FormScreen submitLabel={t('occurrence.save')} onSubmit={submit} saving={saving}>
@@ -79,6 +103,7 @@ export default function OccurrenceFormScreen() {
             value={form.newRoom ?? ''}
             onChangeText={(newRoom) => set({ newRoom })}
             error={errors.newRoom}
+            limit={fieldLimits.room}
             placeholder={t('common.optional')}
           />
         </View>
@@ -88,6 +113,7 @@ export default function OccurrenceFormScreen() {
             value={form.newTeacher ?? ''}
             onChangeText={(newTeacher) => set({ newTeacher })}
             error={errors.newTeacher}
+            limit={fieldLimits.teacher}
             placeholder={t('common.optional')}
           />
         </View>
@@ -97,6 +123,7 @@ export default function OccurrenceFormScreen() {
         value={form.newTitle ?? ''}
         onChangeText={(newTitle) => set({ newTitle })}
         error={errors.newTitle}
+        limit={fieldLimits.title80}
         placeholder={t('common.optional')}
       />
       <TextField
@@ -104,6 +131,7 @@ export default function OccurrenceFormScreen() {
         value={form.note ?? ''}
         onChangeText={(note) => set({ note })}
         error={errors.note}
+        limit={fieldLimits.description500}
         placeholder={t('occurrence.notePlaceholder')}
         multiline
       />

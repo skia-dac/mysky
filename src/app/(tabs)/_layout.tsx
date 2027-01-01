@@ -1,78 +1,80 @@
-import Feather from '@expo/vector-icons/Feather';
 import { Redirect, Tabs } from 'expo-router';
-import { useEffect, useState } from 'react';
-import type { ComponentProps } from 'react';
-import type { ColorValue } from 'react-native';
+import { Easing } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 
 import { isOnboardingDone } from '@/modules/identity';
-import { useDb } from '@/shared/db';
+import { useLiveQuery } from '@/shared/db';
 import { useSpaces } from '@/shared/SpacesContext';
-import { fonts, useTheme } from '@/shared/theme';
+import { SlidingTabBar } from '@/components/SlidingTabBar';
+import { tabIcon } from '@/components/TabIcon';
+import { TabBarVisibility } from '@/shared/tabBarVisibility';
+import { fonts, textVariants, useTheme } from '@/shared/theme';
 import { LoadingScreen } from '@/shared/ui';
 
-type IconName = ComponentProps<typeof Feather>['name'];
-
-function tabIcon(name: IconName) {
-  function TabIcon({ color, size }: { color: ColorValue; size: number }) {
-    return <Feather name={name} size={size} color={color} />;
-  }
-  return TabIcon;
-}
-
 /**
- * Les 5 onglets : Aujourd'hui · Calendrier · Tâches · Notes · Argent.
- * Le Profil s'ouvre avec la photo en haut à droite d'Aujourd'hui.
+ * Les 4 onglets : Aujourd'hui · Calendrier · Carnet (tâches + notes) · Argent.
+ * Le Profil s'ouvre avec la photo en haut à droite de chaque onglet.
  */
 export default function TabsLayout() {
   const { t } = useTranslation();
   const { colors } = useTheme();
-  const db = useDb();
-  const [onboarded, setOnboarded] = useState<boolean | null>(null);
+  const reduced = useReducedMotion();
+  // Relu à chaque changement des réglages : l'accueil tout juste terminé est vu tout de suite,
+  // même si cet écran est resté monté pendant l'accueil (jamais de retour en boucle).
+  const onboarding = useLiveQuery(isOnboardingDone, ['app_settings'], []);
   const spaces = useSpaces();
-  // Études seul : « Calendrier » ; dès qu'il y a Pro ou Perso : « Planning ».
-  const calendarTitle =
-    spaces.active.length === 1 && spaces.has('study') ? t('tabs.calendar') : t('tabs.planning');
+  // Un seul nom, quels que soient les espaces : « Calendrier » (onglet et titre de l'écran).
+  // « Mon planning » reste le nom des créneaux fixes (/planning), ouvert depuis le calendrier.
+  const calendarTitle = t('tabs.calendar');
 
-  useEffect(() => {
-    void isOnboardingDone(db).then(setOnboarded, () => setOnboarded(true));
-  }, [db]);
-
-  if (onboarded === null) return <LoadingScreen />;
-  if (!onboarded) return <Redirect href="/onboarding" />;
+  // Lecture en échec : on ouvre l'app plutôt que de renvoyer à l'accueil (pas de piège).
+  if (onboarding.data === undefined && !onboarding.error) return <LoadingScreen />;
+  if (onboarding.data === false) return <Redirect href="/onboarding" />;
 
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
-        tabBarLabelStyle: { fontFamily: fonts.bodySemiBold, fontSize: 11 },
-      }}
-    >
-      <Tabs.Screen name="index" options={{ title: t('tabs.today'), tabBarIcon: tabIcon('sun') }} />
-      <Tabs.Screen
-        name="calendar"
-        options={{ title: calendarTitle, tabBarIcon: tabIcon('calendar') }}
-      />
-      <Tabs.Screen
-        name="tasks"
-        options={{ title: t('tabs.tasks'), tabBarIcon: tabIcon('check-square') }}
-      />
-      <Tabs.Screen
-        name="notes"
-        options={{ title: t('tabs.notes'), tabBarIcon: tabIcon('file-text') }}
-      />
-      <Tabs.Screen
-        name="money"
-        options={{
-          title: t('tabs.money'),
-          tabBarIcon: tabIcon('credit-card'),
-          // L'argent fait partie de l'espace Perso : l'onglet est caché (les données restent).
-          href: spaces.has('personal') ? undefined : null,
+    <TabBarVisibility>
+      <Tabs
+        tabBar={(props) => <SlidingTabBar {...props} />}
+        screenOptions={{
+          headerShown: false,
+          tabBarActiveTintColor: colors.primary,
+          tabBarInactiveTintColor: colors.muted,
+          tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
+          tabBarLabelStyle: {
+            fontFamily: fonts.bodySemiBold,
+            fontSize: textVariants.label.fontSize,
+          },
+          animation: reduced ? 'none' : 'fade',
+          transitionSpec: reduced
+            ? undefined
+            : { animation: 'timing', config: { duration: 180, easing: Easing.out(Easing.cubic) } },
         }}
-      />
-    </Tabs>
+      >
+        <Tabs.Screen
+          name="index"
+          options={{ title: t('tabs.today'), tabBarIcon: tabIcon('sun') }}
+        />
+        <Tabs.Screen
+          name="calendar"
+          options={{ title: calendarTitle, tabBarIcon: tabIcon('calendar') }}
+        />
+        <Tabs.Screen
+          name="tasks"
+          options={{ title: t('tabs.notebook'), tabBarIcon: tabIcon('clipboard') }}
+        />
+        {/* Ancienne adresse des notes : redirige vers le Carnet, sans bouton dans la barre. */}
+        <Tabs.Screen name="notes" options={{ href: null }} />
+        <Tabs.Screen
+          name="money"
+          options={{
+            title: t('tabs.money'),
+            tabBarIcon: tabIcon('credit-card'),
+            // L'argent fait partie de l'espace Perso : l'onglet est caché (les données restent).
+            href: spaces.has('personal') ? undefined : null,
+          }}
+        />
+      </Tabs>
+    </TabBarVisibility>
   );
 }

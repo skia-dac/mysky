@@ -95,6 +95,22 @@ export async function setLastBackupAt(db: Db, isoDate: string): Promise<void> {
   await writeSetting(db, KEYS.lastBackupAt, isoDate);
 }
 
+const NOTIFICATION_PROMPT_KEY = 'notification_prompt_snoozed_at';
+
+/**
+ * Moment (ISO) où l'utilisateur a répondu « Plus tard » à « Recevoir tes rappels ? », ou null :
+ * l'explication n'est pas reproposée d'elle-même pendant quelques jours.
+ */
+export async function getNotificationPromptSnoozedAt(db: Db): Promise<string | null> {
+  const value = await readSetting(db, NOTIFICATION_PROMPT_KEY);
+  return typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null;
+}
+
+export async function setNotificationPromptSnoozedAt(db: Db, iso: string | null): Promise<void> {
+  if (iso) await writeSetting(db, NOTIFICATION_PROMPT_KEY, iso);
+  else await deleteSetting(db, NOTIFICATION_PROMPT_KEY);
+}
+
 /** Verrouillage de l'app par Face ID / Touch ID / code du téléphone. */
 export async function isAppLockEnabled(db: Db): Promise<boolean> {
   return (await readSetting(db, KEYS.appLock)) === true;
@@ -136,7 +152,8 @@ export async function getLastSyncAt(db: Db): Promise<string | null> {
 }
 
 export async function setLastSyncAt(db: Db, iso: string): Promise<void> {
-  await writeSetting(db, 'last_sync_at', iso);
+  // Silencieux : écrit à chaque synchro, ne doit pas faire recharger toute l'app.
+  await writeSetting(db, 'last_sync_at', iso, true);
 }
 
 export type AccentPreference = 'blue' | 'violet' | 'teal' | 'green' | 'rose' | 'orange';
@@ -222,4 +239,22 @@ export async function getRotationAnchor(db: Db): Promise<string> {
 export async function setRotationAnchor(db: Db, weekStartDate: string): Promise<void> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStartDate)) throw new AppError('validation');
   await writeSetting(db, 'rotation_anchor', weekStartDate);
+}
+
+/** Vue retenue de l'onglet Carnet : « À faire » (tâches) ou « Notes ». */
+export type NotebookView = 'todo' | 'notes';
+export const NOTEBOOK_VIEW_KEY = 'notebook_view';
+
+export function isNotebookView(value: unknown): value is NotebookView {
+  return value === 'todo' || value === 'notes';
+}
+
+export async function getNotebookView(db: Db): Promise<NotebookView> {
+  const v = await readSetting(db, NOTEBOOK_VIEW_KEY);
+  return isNotebookView(v) ? v : 'todo';
+}
+
+export async function setNotebookView(db: Db, view: NotebookView): Promise<void> {
+  if (!isNotebookView(view)) throw new AppError('validation');
+  await writeSetting(db, NOTEBOOK_VIEW_KEY, view);
 }

@@ -9,9 +9,9 @@ import { useMoneyLabels } from '@/components/money/useMoneyLabels';
 import { useLabels } from '@/hooks/useLabels';
 import { formatMoney } from '@/modules/finance';
 import { useMoneyData, type MoneyInsight } from '@/projections';
-import { formatShortDate } from '@/shared/format';
+import { formatShortDate, formatPercent } from '@/shared/format';
 import { subjectColors, useTheme } from '@/shared/theme';
-import { AppText, Card, LoadingScreen, SectionHeader, TextButton } from '@/shared/ui';
+import { AppText, Card, EmptyState, LoadingScreen, SectionHeader, TextButton } from '@/shared/ui';
 
 /** Bilan d'une période : entrées, dépenses, épargne, prêts ; où part l'argent ; quand ; conseils. */
 export default function MoneyReportScreen() {
@@ -22,6 +22,7 @@ export default function MoneyReportScreen() {
   const data = useMoneyData(offset);
   const money = useMoneyLabels(data.data?.input.categories ?? []);
 
+  if (data.error) return <EmptyState icon="alert-circle" title={t('errors.loadFailed')} />;
   if (!data.data) return <LoadingScreen />;
   const o = data.data.overview;
   const cur = o.currency;
@@ -103,11 +104,11 @@ export default function MoneyReportScreen() {
               }}
             >
               <CategoryBadge category={c.category} size={34} />
-              <View style={{ flex: 1, gap: 4 }}>
+              <View style={{ flex: 1, gap: spacing.xs }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                   <AppText variant="bodyStrong">{money.categoryName(c.category)}</AppText>
                   <AppText color="muted">
-                    {formatMoney(c.total, cur, { symbol: false })} · {Math.round(c.share * 100)} %
+                    {formatMoney(c.total, cur, { symbol: false })} · {formatPercent(c.share)}
                   </AppText>
                 </View>
                 <View

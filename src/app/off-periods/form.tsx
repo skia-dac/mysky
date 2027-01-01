@@ -1,14 +1,21 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Stack, useLocalSearchParams } from 'expo-router';
+
+import { goBack } from '@/components/navigation';
+import { EditLoadView } from '@/components/EditLoadView';
+import { useEditLoad } from '@/hooks/useEditLoad';
+import { useDirty, useUnsavedGuard } from '@/hooks/useUnsavedGuard';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Switch, View } from 'react-native';
+import { View } from 'react-native';
 
 import {
   countAffectedOccurrences,
   createOffPeriod,
   deleteOffPeriod,
   getOffPeriod,
+  listCourseExceptions,
   listCourseSeries,
+  listOffPeriods,
   offPeriodKinds,
   updateOffPeriod,
   type OffPeriodInput,
@@ -27,13 +34,15 @@ import {
   showError,
   TextButton,
   TextField,
+  fieldLimits,
   useSave,
+  Toggle,
 } from '@/shared/ui';
 
 export default function OffPeriodFormScreen() {
   const { t } = useTranslation();
   const db = useDb();
-  const { colors, spacing } = useTheme();
+  const { spacing } = useTheme();
   const { id, date } = useLocalSearchParams<{ id?: string; date?: string }>();
   const today = date ?? toIsoDate(new Date());
   const [form, setForm] = useState<OffPeriodInput>({
@@ -46,21 +55,28 @@ export default function OffPeriodFormScreen() {
   const { errors, saving, run } = useSave();
   const set = (patch: Partial<OffPeriodInput>) => setForm((f) => ({ ...f, ...patch }));
   const series = useLiveQuery((d) => listCourseSeries(d), ['course_series'], []);
+  const exceptions = useLiveQuery((d) => listCourseExceptions(d), ['course_exceptions'], []);
+  const offPeriods = useLiveQuery((d) => listOffPeriods(d), ['off_periods'], []);
+  // Séances qui disparaîtraient : sans celles déjà annulées ni celles masquées par une autre période
+  // (la période en cours de modification est exclue, sinon elle masquerait ses propres séances).
   const affected =
     form.endDate >= form.startDate
-      ? countAffectedOccurrences(series.data ?? [], form.startDate, form.endDate)
+      ? countAffectedOccurrences(series.data ?? [], form.startDate, form.endDate, {
+          exceptions: exceptions.data ?? [],
+          offPeriods: (offPeriods.data ?? []).filter((p) => p.id !== id),
+        })
       : 0;
 
-  useEffect(() => {
-    if (!id) return;
-    void getOffPeriod(db, id).then((p) => p && setForm(p));
-  }, [db, id]);
+  // Modification : les champs n'apparaissent qu'une fois la période lue (jamais écrasés).
+  const load = useEditLoad(id, (periodId) => getOffPeriod(db, periodId), setForm);
+  const { dirty } = useDirty(form, load.state === 'ready');
+  const leave = useUnsavedGuard(dirty);
 
   const submit = () =>
     run(async () => {
       if (id) await updateOffPeriod(db, id, form);
       else await createOffPeriod(db, form);
-      router.back();
+      leave(goBack);
     });
 
   const remove = async () => {
@@ -73,13 +89,16 @@ export default function OffPeriodFormScreen() {
     if (!ok) return;
     try {
       await deleteOffPeriod(db, id);
-      router.back();
+      leave(goBack);
     } catch (e) {
       showError(userMessageKey(e));
     }
   };
 
   const single = form.kind === 'day_off';
+
+  if (load.state !== 'ready')
+    return <EditLoadView state={load.state} onRetry={load.retry} title={t('offPeriods.edit')} />;
 
   return (
     <FormScreen
@@ -98,6 +117,7 @@ export default function OffPeriodFormScreen() {
           {t('offPeriods.kind')}
         </AppText>
         <Segmented
+          accessibilityLabel={t('offPeriods.kind')}
           value={form.kind}
           onChange={(kind) =>
             set(kind === 'day_off' ? { kind, endDate: form.startDate } : { kind })
@@ -111,6 +131,7 @@ export default function OffPeriodFormScreen() {
         value={form.name}
         onChangeText={(name) => set({ name })}
         error={errors.name}
+        limit={fieldLimits.name60}
         placeholder={t('offPeriods.namePlaceholder')}
         autoFocus={!id}
       />
@@ -151,17 +172,18 @@ export default function OffPeriodFormScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
           <View style={{ flex: 1, gap: spacing.xs }}>
             <AppText variant="bodyStrong">{t('offPeriods.suspend')}</AppText>
-            <AppText variant="caption" color="muted">
-              {affected > 0
-                ? t('offPeriods.suspendHint', { count: affected })
-                : t('offPeriods.suspendNone')}
-            </AppText>
+            {form.suspendCourses ? (
+              <AppText variant="caption" color="muted">
+                {affected > 0
+                  ? t('offPeriods.suspendHint', { count: affected })
+                  : t('offPeriods.suspendNone')}
+              </AppText>
+            ) : null}
           </View>
-          <Switch
+          <Toggle
             accessibilityLabel={t('offPeriods.suspend')}
             value={form.suspendCourses}
             onValueChange={(suspendCourses) => set({ suspendCourses })}
-            trackColor={{ true: colors.success, false: colors.border }}
           />
         </View>
       </Card>

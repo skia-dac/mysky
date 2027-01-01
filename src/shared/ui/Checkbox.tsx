@@ -1,41 +1,53 @@
 import Feather from '@expo/vector-icons/Feather';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { minTouchSize, useTheme } from '../theme';
+import { haptic } from './haptics';
+import { CheckPop } from './checkMotion';
+import { Tappable } from './Tappable';
 
 type Props = { checked: boolean; onToggle: () => void; accessibilityLabel: string };
 
-/** Case à cocher ronde, zone touchable de 44 pt. */
+/**
+ * Case à cocher carrée aux coins arrondis (tâches, devoirs, habitudes), zone touchable de 44 pt.
+ */
 export function Checkbox({ checked, onToggle, accessibilityLabel }: Props) {
-  const { colors } = useTheme();
+  const { colors, spacing } = useTheme();
   return (
-    <Pressable
+    <Tappable
+      borderless
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
       accessibilityLabel={accessibilityLabel}
-      onPress={onToggle}
+      onPress={() => {
+        // Cocher (terminer) se sent sous le doigt ; décocher reste discret.
+        if (!checked) haptic('complete');
+        onToggle();
+      }}
       style={{
         width: minTouchSize,
         height: minTouchSize,
         alignItems: 'center',
         justifyContent: 'center',
-        marginLeft: -8,
+        marginLeft: -spacing.sm,
       }}
     >
-      <View
-        style={{
-          width: 24,
-          height: 24,
-          borderRadius: 8,
-          borderWidth: 2,
-          borderColor: checked ? colors.success : colors.muted,
-          backgroundColor: checked ? colors.success : 'transparent',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        {checked ? <Feather name="check" size={16} color={colors.surface} /> : null}
-      </View>
-    </Pressable>
+      <CheckPop checked={checked}>
+        <View
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: 8,
+            borderWidth: 2,
+            borderColor: checked ? colors.success : colors.muted,
+            backgroundColor: checked ? colors.success : 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {checked ? <Feather name="check" size={16} color={colors.surface} /> : null}
+        </View>
+      </CheckPop>
+    </Tappable>
   );
 }

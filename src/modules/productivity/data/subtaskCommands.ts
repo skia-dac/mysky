@@ -1,7 +1,7 @@
 import { write, type Db, type EntityWriter } from '@/shared/db';
-import { parseInput } from '@/shared/validation';
+import { enumOr, parseInput } from '@/shared/validation';
 
-import { subtaskTitleSchema, type Subtask, type WorkKind } from '../domain/workItem';
+import { subtaskTitleSchema, workKinds, type Subtask, type WorkKind } from '../domain/workItem';
 
 type SubtaskRow = {
   id: string;
@@ -16,7 +16,7 @@ const ALIVE = 'deleted_at IS NULL';
 
 const toSubtask = (r: SubtaskRow): Subtask => ({
   id: r.id,
-  workKind: r.work_kind as WorkKind,
+  workKind: enumOr(workKinds, r.work_kind, 'task'),
   workId: r.work_id,
   title: r.title,
   done: r.done === 1,
@@ -86,9 +86,10 @@ export async function deleteSubtask(db: Db, id: string) {
 /** Monte ou descend une sous-tâche d'un cran. */
 export async function moveSubtask(db: Db, id: string, direction: -1 | 1) {
   return write(db, async (w) => {
-    const row = await w.db.getFirstAsync<SubtaskRow>('SELECT * FROM work_subtasks WHERE id = ?', [
-      id,
-    ]);
+    const row = await w.db.getFirstAsync<SubtaskRow>(
+      'SELECT * FROM work_subtasks WHERE id = ? AND deleted_at IS NULL',
+      [id],
+    );
     if (!row) return;
     const list = await rowsOf(w.db, row.work_kind as WorkKind, row.work_id);
     const i = list.findIndex((r) => r.id === id);

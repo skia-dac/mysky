@@ -1,15 +1,18 @@
-import { notifyChange, write, type Db, type EntityWriter } from '@/shared/db';
+import { write, type Db, type EntityWriter } from '@/shared/db';
 import { toIsoDate, type IsoDate } from '@/shared/dates';
 import { AppError } from '@/shared/errors';
-import { parseInput } from '@/shared/validation';
+import { fieldLimits } from '@/shared/fieldLimits';
+import { enumOr, parseInput } from '@/shared/validation';
 
 import {
   checkpointInputSchema,
+  habitFrequencies,
   habitInputSchema,
+  habitLogStatuses,
+  missReasons,
   type Checkpoint,
   type CheckpointInput,
   type Habit,
-  type HabitFrequency,
   type HabitInput,
   type HabitLog,
   type HabitLogStatus,
@@ -59,14 +62,15 @@ const toHabit = (r: HabitRow): Habit => ({
   name: r.name,
   icon: r.icon,
   colorId: r.color_id,
-  frequency: r.frequency as HabitFrequency,
+  frequency: enumOr(habitFrequencies, r.frequency, 'daily'),
   weekdays: parseDays(r.weekdays),
   timesPerWeek: r.times_per_week,
   target: r.target,
   unit: r.unit,
   reminderTime: r.reminder_time,
   autoStudy: r.auto_study === 1,
-  tracksBody: r.tracks_body === 1,
+  // Aussi dérivé de l'icône : la mise à jour de la migration 15 n'est pas passée par le serveur.
+  tracksBody: r.tracks_body === 1 || r.icon === 'activity',
   position: r.position,
 });
 
@@ -75,8 +79,8 @@ const toLog = (r: HabitLogRow): HabitLog => ({
   habitId: r.habit_id,
   date: r.date,
   count: r.count,
-  status: r.status as HabitLogStatus,
-  reasonCode: r.reason_code as MissReason | null,
+  status: enumOr(habitLogStatuses, r.status, 'done'),
+  reasonCode: r.reason_code === null ? null : enumOr(missReasons, r.reason_code, 'other'),
   reason: r.reason,
   durationMinutes: r.duration_minutes ?? null,
 });
@@ -217,6 +221,34 @@ export async function setHabitDone(
   });
 }
 
+/**
+ * « Annuler » après avoir coché : la journée revient exactement comme avant (rien de noté, ou
+ * « pas fait » / « excusé » avec sa raison, ou un compte et une durée).
+ */
+export async function restoreHabitDay(
+  db: Db,
+  habitId: string,
+  date: IsoDate,
+  previous: HabitLog | null,
+): Promise<void> {
+  await write(db, async (w) => {
+    const row = await currentLog(w, habitId, date);
+    if (!previous) {
+      if (row) await w.softDelete('habit_logs', row.id);
+      return;
+    }
+    const values = {
+      count: previous.count,
+      status: previous.status,
+      reason_code: previous.reasonCode,
+      reason: previous.reason,
+      duration_minutes: previous.durationMinutes,
+    };
+    if (row) await w.update('habit_logs', row.id, values);
+    else await w.insert('habit_logs', { habit_id: habitId, date, ...values });
+  });
+}
+
 /** +1 (ou −1) sur une habitude chiffrée (verres d'eau…). Ne descend jamais sous 0. */
 export async function addHabitCount(
   db: Db,
@@ -245,7 +277,7 @@ export async function setHabitMissed(
   reasonCode: MissReason | null = null,
   reason: string | null = null,
 ): Promise<void> {
-  const text = reason?.trim() ? reason.trim().slice(0, 200) : null;
+  const text = reason?.trim() ? reason.trim().slice(0, fieldLimits.note200.max) : null;
   await write(db, (w) =>
     upsertLog(w, habitId, date, { count: 0, status, reason_code: reasonCode, reason: text }),
   );
@@ -275,7 +307,6 @@ export async function reorderHabits(db: Db, ids: readonly string[]): Promise<voi
   await write(db, async (w) => {
     for (const [i, id] of ids.entries()) await w.update('habits', id, { position: i });
   });
-  notifyChange(['habits']);
 }
 
 /**

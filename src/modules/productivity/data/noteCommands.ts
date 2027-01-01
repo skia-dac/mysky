@@ -36,7 +36,9 @@ export async function updateNote(db: Db, id: string, input: NoteInput) {
 
 /** Enregistrement rapide du contenu seul (sauvegarde automatique pendant la frappe). */
 export async function saveNoteContent(db: Db, id: string, title: string, content: string) {
-  return write(db, (w) => w.update('notes', id, { title: title.trim().slice(0, 120), content }));
+  // Mêmes limites qu'à la création (titre 120, contenu 100 000).
+  const v = parseInput(noteInputSchema.pick({ title: true, content: true }), { title, content });
+  return write(db, (w) => w.update('notes', id, { title: v.title ?? '', content: v.content }));
 }
 
 export async function setNoteFavorite(db: Db, id: string, isFavorite: boolean) {
@@ -92,6 +94,29 @@ export async function detachNotesFromSubject(w: EntityWriter, subjectId: string)
   for (const r of rows) await w.update('notes', r.id, { subject_id: null, course_series_id: null });
 }
 
+/** Un cours supprimé : ses notes restent, sans lien vers lui. */
+export async function detachNotesFromCourse(w: EntityWriter, seriesId: string) {
+  const rows = await w.db.getAllAsync<{ id: string }>(
+    'SELECT id FROM notes WHERE course_series_id = ? AND deleted_at IS NULL',
+    [seriesId],
+  );
+  for (const r of rows) await w.update('notes', r.id, { course_series_id: null });
+}
+
+/** Les notes d'un cours prises à partir de `fromDate` suivent une nouvelle série (§27 « et les suivants »). */
+export async function moveNotesToSeries(
+  w: EntityWriter,
+  fromSeriesId: string,
+  toSeriesId: string,
+  fromDate: string,
+) {
+  const rows = await w.db.getAllAsync<{ id: string }>(
+    'SELECT id FROM notes WHERE course_series_id = ? AND course_date >= ? AND deleted_at IS NULL',
+    [fromSeriesId, fromDate],
+  );
+  for (const r of rows) await w.update('notes', r.id, { course_series_id: toSeriesId });
+}
+
 export async function deleteNotesOfSubject(w: EntityWriter, subjectId: string) {
   const rows = await w.db.getAllAsync<{ id: string }>(
     'SELECT id FROM notes WHERE subject_id = ? AND deleted_at IS NULL',
@@ -105,17 +130,17 @@ export async function deleteNotesOfSubject(w: EntityWriter, subjectId: string) {
 
 export async function createNoteCategory(db: Db, input: NoteCategoryInput) {
   const v = parseInput(noteCategoryInputSchema, input);
-  const last = await db.getFirstAsync<{ p: number | null }>(
-    'SELECT MAX(position) AS p FROM note_categories WHERE deleted_at IS NULL',
-    [],
-  );
-  return write(db, (w) =>
-    w.insert('note_categories', {
+  return write(db, async (w) => {
+    const last = await w.db.getFirstAsync<{ p: number | null }>(
+      'SELECT MAX(position) AS p FROM note_categories WHERE deleted_at IS NULL',
+      [],
+    );
+    return w.insert('note_categories', {
       name: v.name,
       color_id: v.colorId,
       position: (last?.p ?? -1) + 1,
-    }),
-  );
+    });
+  });
 }
 
 export async function updateNoteCategory(db: Db, id: string, input: NoteCategoryInput) {

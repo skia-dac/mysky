@@ -3,7 +3,7 @@ import { addDaysIso, startOfWeekOn, type IsoDate } from '@/shared/dates';
 
 /**
  * Grille de progression façon GitHub : une case par jour, de 0 (rien) à 4 (objectif atteint).
- * `null` = jour sans objectif (pas prévu, excusé) ou pas encore arrivé.
+ * `null` = jour sans objectif (pas prévu, excusé), pas encore arrivé, ou aujourd'hui pas encore fait.
  */
 export type HeatLevel = 0 | 1 | 2 | 3 | 4;
 export type HeatCell = {
@@ -40,13 +40,18 @@ export function habitLevel(
     case 'missed':
       return 0;
     case 'pending':
-      return day === today ? 0 : null;
+      // Aujourd'hui pas encore fait : case vide (contour), ni raté ni compté dans le total.
+      return null;
     default:
       return null;
   }
 }
 
-/** Niveau de toutes les habitudes ensemble : part des habitudes prévues qui sont réussies. */
+/**
+ * Niveau de toutes les habitudes ensemble : part des habitudes prévues qui sont réussies.
+ * Aujourd'hui, une habitude prévue pas encore faite (`pending`) compte dans le total (1 faite sur 3
+ * n'est pas « objectif atteint ») ; si rien n'est encore fait, la case reste vide.
+ */
 export function overallLevel(
   habits: readonly Habit[],
   logs: readonly HabitLog[],
@@ -54,14 +59,21 @@ export function overallLevel(
   today: IsoDate,
 ): HeatLevel | null {
   let expected = 0;
+  let pending = 0;
   let score = 0;
   for (const h of habits) {
     const l = habitLevel(h, logs, day, today);
-    if (l === null) continue;
+    if (l === null) {
+      if (day <= today && dayState(h, logs, day, today) === 'pending') {
+        expected++;
+        pending++;
+      }
+      continue;
+    }
     expected++;
     score += l / 4;
   }
-  if (expected === 0) return null;
+  if (expected === 0 || expected === pending) return null;
   const ratio = score / expected;
   if (ratio >= 1) return 4;
   if (ratio >= 0.66) return 3;

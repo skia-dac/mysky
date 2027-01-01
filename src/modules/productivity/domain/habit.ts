@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { addDaysIso, isoWeekday, startOfWeekOn, type IsoDate } from '@/shared/dates';
+import { addDaysIso, daysBetween, isoWeekday, startOfWeekOn, type IsoDate } from '@/shared/dates';
+import { fieldLimits } from '@/shared/fieldLimits';
 import {
   isoDate as isoDateSchema,
   optionalText,
@@ -38,17 +39,27 @@ export type HabitLogStatus = (typeof habitLogStatuses)[number];
 
 export const habitInputSchema = z
   .object({
-    name: requiredText(60),
+    name: requiredText(fieldLimits.name60.max),
     icon: z.string().min(1).default('check-circle'),
     colorId: z.string().min(1).default('blue'),
     frequency: z.enum(habitFrequencies).default('daily'),
     /** Jours ISO (1 = lundi … 7 = dimanche), pour `weekdays`. */
     weekdays: z.array(z.number().int().min(1).max(7)).default([]),
     /** Pour `weekly` : nombre de fois par semaine. */
-    timesPerWeek: z.number().int().min(1, { error: 'validation.invalidCount' }).max(7).default(1),
+    timesPerWeek: z
+      .number({ error: 'validation.invalidCount' })
+      .int({ error: 'validation.invalidCount' })
+      .min(1, { error: 'validation.invalidCount' })
+      .max(7, { error: 'validation.invalidCount' })
+      .default(1),
     /** Objectif chiffré par jour (8 verres d'eau). 1 = simple case à cocher. */
-    target: z.number().int().min(1, { error: 'validation.invalidCount' }).max(50).default(1),
-    unit: optionalText(20),
+    target: z
+      .number({ error: 'validation.invalidCount' })
+      .int({ error: 'validation.invalidCount' })
+      .min(1, { error: 'validation.invalidCount' })
+      .max(fieldLimits.habitTarget.max, { error: 'validation.invalidCount' })
+      .default(1),
+    unit: optionalText(fieldLimits.unit.max),
     reminderTime: optionalTime,
     /** Une session de révision terminée coche cette habitude. */
     autoStudy: z.boolean().default(false),
@@ -100,8 +111,8 @@ export const checkpointInputSchema = z
     date: isoDateSchema,
     weightKg: z
       .number({ error: 'validation.invalidWeight' })
-      .min(20, { error: 'validation.invalidWeight' })
-      .max(400, { error: 'validation.invalidWeight' })
+      .min(fieldLimits.weight.min, { error: 'validation.invalidWeight' })
+      .max(fieldLimits.weight.max, { error: 'validation.invalidWeight' })
       .nullish()
       .transform((v) => (v === undefined || v === null ? null : Math.round(v * 10) / 10)),
     photoPath: z
@@ -109,7 +120,7 @@ export const checkpointInputSchema = z
       .min(1)
       .nullish()
       .transform((v) => v ?? null),
-    note: optionalText(300),
+    note: optionalText(fieldLimits.note300.max),
   })
   .superRefine((c, ctx) => {
     if (c.weightKg === null && c.photoPath === null)
@@ -228,6 +239,26 @@ export function expectedPerWeek(habit: Habit): number {
 }
 
 /**
+ * « N fois / semaine », semaine en cours : on n'attend pas tout dès le lundi. Attendu =
+ * min(N, jours écoulés de la semaine), aujourd'hui compté seulement s'il est déjà fait.
+ * Une semaine finie (ou à venir) garde N.
+ */
+export function expectedInWeekSoFar(
+  habit: Habit,
+  logs: readonly HabitLog[],
+  weekFrom: IsoDate,
+  today: IsoDate,
+): number {
+  const n = expectedPerWeek(habit);
+  if (habit.frequency !== 'weekly') return n;
+  const weekTo = addDaysIso(weekFrom, 6);
+  if (today > weekTo || today < weekFrom) return n;
+  const elapsed =
+    daysBetween(weekFrom, today) + (isDone(habit, logOn(logs, habit.id, today)) ? 1 : 0);
+  return Math.min(n, elapsed);
+}
+
+/**
  * Série : jours prévus réussis d'affilée (jours excusés et non prévus ignorés).
  * Pour « N fois / semaine », la série compte les semaines où l'objectif est atteint.
  * Aujourd'hui ne casse pas la série tant qu'il n'est pas fini.
@@ -277,8 +308,9 @@ export function completionRate(
     let expected = 0;
     let done = 0;
     for (let w = startOfWeekOn(from, weekStart); w <= end; w = addDaysIso(w, 7)) {
-      expected += habit.timesPerWeek;
-      done += Math.min(habit.timesPerWeek, doneInWeek(habit, logs, w));
+      const e = expectedInWeekSoFar(habit, logs, w, today);
+      expected += e;
+      done += Math.min(e, doneInWeek(habit, logs, w));
     }
     return expected > 0 ? done / expected : null;
   }
@@ -323,7 +355,9 @@ export function weeklyReview(
     }
     const done = doneInWeek(h, logs, weekFrom);
     const expected = expectedPerWeek(h);
-    return { habitId: h.id, name: h.name, done, expected, respected: done >= expected, misses };
+    // Semaine en cours d'une habitude « N fois / semaine » : respectée tant qu'on est dans les temps.
+    const respected = done >= expectedInWeekSoFar(h, logs, weekFrom, today);
+    return { habitId: h.id, name: h.name, done, expected, respected, misses };
   });
 }
 

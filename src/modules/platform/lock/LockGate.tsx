@@ -5,10 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { AppState, Modal, View } from 'react-native';
 
 import { isAppLockEnabled } from '@/modules/identity';
-import { subscribeToChanges, useDb } from '@/shared/db';
+import { settingTable, subscribeToChanges, useDb } from '@/shared/db';
 import { logger } from '@/shared/logger';
 import { useTheme } from '@/shared/theme';
-import { AppText, Button } from '@/shared/ui';
+import { AppText, Button, useCoversToast } from '@/shared/ui';
 
 /** Le verrou se réactive après ce délai en arrière-plan (pas à chaque changement d'app). */
 const RELOCK_AFTER_MS = 30_000;
@@ -62,18 +62,23 @@ export function LockGate() {
 
   useEffect(() => {
     let first = true;
+    const apply = (on: boolean) => {
+      setEnabled(on);
+      // Verrou activé au démarrage : on demande tout de suite.
+      if (on && first) {
+        setLocked(true);
+        void unlock();
+      }
+      first = false;
+    };
+    // Réglage illisible : on verrouille par prudence plutôt que de laisser l'app ouverte.
     const load = () =>
-      void isAppLockEnabled(db).then((on) => {
-        setEnabled(on);
-        // Verrou activé au démarrage : on demande tout de suite.
-        if (on && first) {
-          setLocked(true);
-          void unlock();
-        }
-        first = false;
+      void isAppLockEnabled(db).then(apply, (e: unknown) => {
+        logger.error(e, { where: 'LockGate' });
+        apply(true);
       });
     load();
-    return subscribeToChanges((tables) => tables.has('app_settings') && load());
+    return subscribeToChanges((tables) => tables.has(settingTable('app_lock')) && load());
   }, [db, unlock]);
 
   useEffect(() => {
@@ -92,6 +97,9 @@ export function LockGate() {
     });
     return () => sub.remove();
   }, [enabled, unlock]);
+
+  // Écran verrouillé par-dessus l'app : une erreur passe par une alerte, pas par un message caché.
+  useCoversToast(enabled && locked);
 
   if (!enabled || !locked) return null;
   return (

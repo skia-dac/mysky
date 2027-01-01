@@ -1,7 +1,8 @@
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { minTouchSize, useTheme } from '../theme';
 import { AppText } from './AppText';
+import { Tappable } from './Tappable';
 
 type Props = { title: string; action?: { label: string; onPress: () => void } };
 
@@ -11,20 +12,28 @@ export function SectionHeader({ title, action }: Props) {
     <View
       style={{
         flexDirection: 'row',
-        alignItems: 'baseline',
+        alignItems: 'center',
         justifyContent: 'space-between',
+        // Grand texte : l'action passe sous le titre plutôt que de l'écraser.
+        flexWrap: 'wrap',
+        columnGap: spacing.md,
         marginTop: spacing.sm,
       }}
     >
-      <AppText variant="heading" accessibilityRole="header">
+      <AppText variant="heading" accessibilityRole="header" style={{ flexShrink: 1 }}>
         {title}
       </AppText>
       {action ? (
-        <Pressable accessibilityRole="button" onPress={action.onPress} hitSlop={12}>
+        <Tappable
+          accessibilityRole="button"
+          onPress={action.onPress}
+          hitSlop={12}
+          style={{ minHeight: minTouchSize, justifyContent: 'center' }}
+        >
           <AppText variant="bodyStrong" color="primary">
             {action.label}
           </AppText>
-        </Pressable>
+        </Tappable>
       ) : null}
     </View>
   );

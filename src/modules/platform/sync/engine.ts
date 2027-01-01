@@ -1,5 +1,15 @@
 import { getSyncCursor, setLastSyncAt, setSyncCursor } from '@/modules/identity';
 import { newId, notifyChange, nowIso, SYNCED_TABLES, type Db, type SqlValue } from '@/shared/db';
+import { logger } from '@/shared/logger';
+
+import { deleteLocalFile } from '../files/attachments';
+
+/** Colonnes qui désignent un fichier sur le téléphone : effacé quand la ligne arrive supprimée. */
+const FILE_COLUMNS: Partial<Record<string, string>> = {
+  attachments: 'local_path',
+  profiles: 'photo_path',
+  habit_checkpoints: 'photo_path',
+};
 
 /**
  * Moteur de synchronisation (architecture §7) :
@@ -26,16 +36,37 @@ export type Mutation = {
 export type PushResult =
   | { mutation_id: string; status: 'applied'; version: number }
   | { mutation_id: string; status: 'missing' }
+  | { mutation_id: string; status: 'rejected'; reason: string }
   | { mutation_id: string; status: 'conflict'; server: Record<string, unknown> };
+
+/**
+ * Position de lecture : `since` = dernier `server_updated_at` appliqué ; `afterId` = id de la dernière
+ * ligne de la page précédente dans la même passe (page suivante), absent pour reprendre depuis le curseur
+ * enregistré (avec une marge de relecture, voir remote.ts).
+ */
+export type PullCursor = { since: string; afterId: string | null };
 
 /** Ce que le moteur attend du serveur (Supabase en vrai, un faux serveur dans les tests). */
 export interface RemoteApi {
   push(mutations: Mutation[]): Promise<PushResult[]>;
-  /** Lignes modifiées après `since` (exclu), triées par `server_updated_at`. */
-  pull(table: SyncedTable, since: string | null, limit: number): Promise<Record<string, unknown>[]>;
+  /** Lignes modifiées après le curseur, triées par (`server_updated_at`, `id`). */
+  pull(
+    table: SyncedTable,
+    cursor: PullCursor | null,
+    limit: number,
+  ): Promise<Record<string, unknown>[]>;
 }
 
-export type SyncReport = { pushed: number; pulled: number; conflicts: number; skipped: number };
+export type SyncReport = {
+  pushed: number;
+  pulled: number;
+  conflicts: number;
+  skipped: number;
+  /** Modifications refusées par le serveur (données invalides) : gardées dans `sync_conflicts`. */
+  rejected: number;
+};
+
+export type SyncOptions = { pageSize?: number };
 
 const PUSH_BATCH = 100;
 export const PULL_PAGE = 500;
@@ -161,12 +192,82 @@ async function markSynced(db: Db, g: Group, version: number): Promise<void> {
   else await db.runAsync(`UPDATE ${g.entity} SET version = ? WHERE id = ?`, [version, g.id]);
 }
 
+/**
+ * Une ligne en `pending_*` sans plus aucune entrée dans la file (modification refusée, ou mise de
+ * côté puis ignorée) : on la remet à `synced` pour que la réception puisse de nouveau la mettre à
+ * jour. Sa version reste la dernière version du serveur connue (celle sur laquelle elle était basée).
+ */
+export async function settleIfNothingPending(
+  db: Db,
+  table: SyncedTable,
+  id: string,
+): Promise<void> {
+  const left = await db.getFirstAsync<{ n: number }>(
+    'SELECT COUNT(*) AS n FROM sync_outbox WHERE entity = ? AND entity_id = ?',
+    [table, id],
+  );
+  if ((left?.n ?? 0) > 0) return;
+  await db.runAsync(
+    `UPDATE ${table} SET sync_status = 'synced' WHERE id = ? AND sync_status != 'synced'`,
+    [id],
+  );
+}
+
+async function enqueue(
+  db: Db,
+  table: SyncedTable,
+  id: string,
+  operation: 'create' | 'update' | 'delete',
+  payload: Row,
+): Promise<void> {
+  await db.runAsync(
+    `INSERT INTO sync_outbox (mutation_id, entity, entity_id, operation, payload, base_version, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [newId(), table, id, operation, JSON.stringify(payload), null, nowIso()],
+  );
+}
+
+/**
+ * Exceptions de cours : une seule ligne vivante par (série, date) (index unique, migration 16).
+ * Deux appareils hors ligne ont pu en créer chacun une : la ligne au plus petit id est gardée
+ * partout (règle identique sur chaque appareil), l'autre est supprimée logiquement via la file,
+ * pour que le serveur l'apprenne aussi. Renvoie la ligne à écrire, et l'id à marquer supprimé.
+ */
+async function resolveExceptionDuplicate(
+  db: Db,
+  server: Record<string, unknown>,
+): Promise<{ row: Record<string, unknown>; loser: string | null }> {
+  if (server.deleted_at) return { row: server, loser: null };
+  const id = String(server.id);
+  const dup = await db.getFirstAsync<{ id: string }>(
+    'SELECT id FROM course_exceptions WHERE series_id = ? AND date = ? AND deleted_at IS NULL AND id != ?',
+    [String(server.series_id ?? ''), String(server.date ?? ''), id],
+  );
+  if (!dup) return { row: server, loser: null };
+  const now = nowIso();
+  const payload = { deleted_at: now, updated_at: now };
+  if (dup.id < id) {
+    await enqueue(db, 'course_exceptions', id, 'delete', payload);
+    return { row: { ...server, ...payload }, loser: id };
+  }
+  await db.runAsync(
+    `UPDATE course_exceptions SET deleted_at = ?, updated_at = ?, sync_status = 'pending_delete' WHERE id = ?`,
+    [now, now, dup.id],
+  );
+  await enqueue(db, 'course_exceptions', dup.id, 'delete', payload);
+  return { row: server, loser: null };
+}
+
 /** Écrit une ligne reçue du serveur dans la base du téléphone (sans passer par la file d'envoi). */
 async function applyServerRow(
   db: Db,
   table: SyncedTable,
-  server: Record<string, unknown>,
+  received: Record<string, unknown>,
 ): Promise<void> {
+  const { row: server, loser } =
+    table === 'course_exceptions'
+      ? await resolveExceptionDuplicate(db, received)
+      : { row: received, loser: null };
   const cols = await columnsOf(db, table);
   const entries = Object.entries(server).filter(
     ([k]) => cols.has(k) && !SERVER_ONLY.has(k) && !LOCAL_ONLY.has(k),
@@ -189,6 +290,8 @@ async function applyServerRow(
      ON CONFLICT(id) DO UPDATE SET ${[...updates, "sync_status = 'synced'"].join(', ')}`,
     [...values, 'synced'],
   );
+  if (loser)
+    await db.runAsync(`UPDATE ${table} SET sync_status = 'pending_delete' WHERE id = ?`, [loser]);
 }
 
 async function recordConflict(
@@ -226,6 +329,18 @@ async function push(db: Db, remote: RemoteApi, report: SyncReport, changed: Set<
           ]);
           await rewriteOutbox(db, g, 'create');
           retry = true;
+        } else if (r.status === 'rejected') {
+          // Le serveur refuse cette modification (contrainte violée…) : on la retire de la file pour
+          // ne pas bloquer les autres, et on garde la ligne locale de côté avec la raison.
+          const local = await localRow(db, g.entity, g.id);
+          if (local) await recordConflict(db, g.entity, local, { reason: r.reason });
+          await deleteOutbox(db, g.ids);
+          // Plus rien à envoyer pour cette ligne : elle redevient « synchronisée » (sur la version
+          // du serveur qu'elle connaît), sinon la réception la sauterait pour toujours.
+          await settleIfNothingPending(db, g.entity, g.id);
+          logger.warn('sync.rejected', { entity: g.entity, reason: r.reason });
+          changed.add(g.entity);
+          report.rejected++;
         } else {
           const local = await localRow(db, g.entity, g.id);
           if (!local) continue;
@@ -265,44 +380,85 @@ async function rewriteOutbox(db: Db, g: Group, operation: 'create' | 'update'): 
   );
 }
 
-async function pull(db: Db, remote: RemoteApi, report: SyncReport, changed: Set<string>) {
+/** Une page : au plus une ligne par id (la dernière reçue gagne), dans l'ordre du serveur. */
+function dedupeById(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const row of rows) byId.set(String(row.id), row);
+  return [...byId.values()];
+}
+
+async function pull(
+  db: Db,
+  remote: RemoteApi,
+  report: SyncReport,
+  changed: Set<string>,
+  pageSize: number,
+) {
   for (const table of SYNCED_TABLES) {
-    let cursor = await getSyncCursor(db, table);
+    const saved = await getSyncCursor(db, table);
+    let cursor: PullCursor | null = saved ? { since: saved, afterId: null } : null;
     for (;;) {
-      const rows = await remote.pull(table, cursor, PULL_PAGE);
-      if (rows.length === 0) break;
+      const page = await remote.pull(table, cursor, pageSize);
+      if (page.length === 0) break;
+      const filesToDelete: string[] = [];
       await db.withExclusiveTransactionAsync(async (txn) => {
         // Un enfant peut arriver avant son parent (autre table) : clés étrangères vérifiées à la fin.
         await txn.execAsync('PRAGMA defer_foreign_keys = ON');
-        for (const row of rows) {
+        for (const row of dedupeById(page)) {
           const id = String(row.id);
-          const local = await txn.getFirstAsync<{ sync_status: string }>(
-            `SELECT sync_status FROM ${table} WHERE id = ?`,
+          const local = await txn.getFirstAsync<{ sync_status: string; version: number }>(
+            `SELECT sync_status, version FROM ${table} WHERE id = ?`,
             [id],
           );
           if (local && local.sync_status !== 'synced') {
             report.skipped++;
             continue;
           }
+          // Déjà appliquée (relecture avec marge) : même version = même contenu.
+          if (local && Number(local.version) === Number(row.version)) continue;
+          const fileColumn = FILE_COLUMNS[table];
+          if (fileColumn && row.deleted_at) {
+            const local = await txn.getFirstAsync<Record<string, unknown>>(
+              `SELECT ${fileColumn} AS path FROM ${table} WHERE id = ?`,
+              [id],
+            );
+            // Même garde que la synchro des fichiers : jamais un chemin qui remonte.
+            if (typeof local?.path === 'string' && local.path && !local.path.includes('..'))
+              filesToDelete.push(local.path);
+          }
           await applyServerRow(txn, table, row);
           report.pulled++;
           changed.add(table);
         }
       });
-      cursor = String(rows[rows.length - 1]!.server_updated_at);
-      await setSyncCursor(db, table, cursor);
-      if (rows.length < PULL_PAGE) break;
+      // Supprimé sur un autre appareil : le fichier n'a plus de raison de rester ici.
+      for (const path of filesToDelete) {
+        try {
+          deleteLocalFile(path);
+        } catch (e) {
+          logger.error(e, { where: 'pull.deleteLocalFile' });
+        }
+      }
+      const last = page[page.length - 1]!;
+      cursor = { since: String(last.server_updated_at), afterId: String(last.id) };
+      await setSyncCursor(db, table, cursor.since);
+      if (page.length < pageSize) break;
     }
   }
 }
 
 /** Une synchronisation complète : envoi, puis réception. */
-export async function syncOnce(db: Db, remote: RemoteApi): Promise<SyncReport> {
-  const report: SyncReport = { pushed: 0, pulled: 0, conflicts: 0, skipped: 0 };
+export async function syncOnce(
+  db: Db,
+  remote: RemoteApi,
+  options: SyncOptions = {},
+): Promise<SyncReport> {
+  const report: SyncReport = { pushed: 0, pulled: 0, conflicts: 0, skipped: 0, rejected: 0 };
   const changed = new Set<string>();
   try {
+    // Une modification rejetée n'empêche pas la réception : le pull suit toujours le push.
     await push(db, remote, report, changed);
-    await pull(db, remote, report, changed);
+    await pull(db, remote, report, changed, options.pageSize ?? PULL_PAGE);
     await setLastSyncAt(db, nowIso());
   } finally {
     if (changed.size > 0) notifyChange([...changed, 'sync_conflicts']);
@@ -313,10 +469,19 @@ export async function syncOnce(db: Db, remote: RemoteApi): Promise<SyncReport> {
 /** Nombre de modifications locales pas encore envoyées. */
 export async function pendingCount(db: Db): Promise<number> {
   const r = await db.getFirstAsync<{ n: number }>(
-    'SELECT COUNT(DISTINCT entity || entity_id) AS n FROM sync_outbox',
+    "SELECT COUNT(DISTINCT entity || '/' || entity_id) AS n FROM sync_outbox",
     [],
   );
   return r?.n ?? 0;
+}
+
+/** Ids des conflits encore à régler (pour repérer les nouveaux, pas seulement leur nombre). */
+export async function conflictIds(db: Db): Promise<string[]> {
+  const rows = await db.getAllAsync<{ id: string }>(
+    'SELECT id FROM sync_conflicts WHERE resolved_at IS NULL',
+    [],
+  );
+  return rows.map((r) => r.id);
 }
 
 export async function conflictCount(db: Db): Promise<number> {

@@ -4,9 +4,16 @@ import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
 
 import { AccountsUnavailable } from '@/components/AccountsUnavailable';
+import { useErasePhone } from '@/hooks/useErasePhone';
 import { useLabels } from '@/hooks/useLabels';
 import { accountMessageKey, getAccountOwner, getLastSyncAt, useAuth } from '@/modules/identity';
-import { conflictCount, pendingCount, runSync, useSyncStatus } from '@/modules/platform';
+import {
+  conflictCount,
+  getSyncStatus,
+  pendingCount,
+  runSync,
+  useSyncStatus,
+} from '@/modules/platform';
 import { useDb, useLiveQuery } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
 import { formatDateTime } from '@/shared/format';
@@ -23,6 +30,7 @@ import {
   LoadingScreen,
   SectionHeader,
   showError,
+  showToast,
   TextButton,
 } from '@/shared/ui';
 import {
@@ -41,6 +49,7 @@ export default function AccountScreen() {
   const sync = useSyncStatus();
   const [sheet, setSheet] = useState(false);
   const [busy, setBusy] = useState(false);
+  const erasePhone = useErasePhone();
   const info = useLiveQuery(
     async (d) => ({
       owner: await getAccountOwner(d),
@@ -60,7 +69,8 @@ export default function AccountScreen() {
       'habits',
       'habit_logs',
     ],
-    [],
+    // La date de dernière synchro est écrite sans notification : on relit à chaque fin de synchro.
+    [sync.state],
   );
 
   if (!enabled) return <AccountsUnavailable />;
@@ -76,6 +86,16 @@ export default function AccountScreen() {
       fail(e);
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** « Synchroniser maintenant » : runSync ne lève jamais, on lit l'état pour signaler un échec. */
+  const syncNow = async () => {
+    if (!userId) return;
+    await runSync(db, userId);
+    const after = getSyncStatus();
+    if (after.state === 'error' || after.state === 'offline') {
+      showError(after.lastError ?? 'sync.error');
     }
   };
 
@@ -143,8 +163,8 @@ export default function AccountScreen() {
               onPress={() =>
                 void guard(async () => {
                   const ok = await confirmDestructive(
-                    t('account.otherTitle'),
-                    t('account.otherMessage'),
+                    t('account.otherConfirmTitle'),
+                    t('account.otherConfirmMessage'),
                     t('account.otherConfirm'),
                   );
                   if (ok) await replaceLocalDataWithAccount(db, userId);
@@ -174,13 +194,19 @@ export default function AccountScreen() {
                   : t('sync.never')}
               </AppText>
               {d?.conflicts ? (
-                <AppText variant="caption" color="muted">
-                  {t('sync.conflicts', { count: d.conflicts })}
-                </AppText>
+                <>
+                  <AppText variant="caption" color="muted">
+                    {t('sync.conflicts', { count: d.conflicts })}
+                  </AppText>
+                  <TextButton
+                    label={t('conflicts.open', { count: d.conflicts })}
+                    onPress={() => router.push('/account/conflicts')}
+                  />
+                </>
               ) : null}
               <Button
                 label={t('sync.now')}
-                onPress={() => void runSync(db, userId)}
+                onPress={() => void syncNow()}
                 disabled={sync.state === 'syncing'}
               />
               <AppText variant="caption" color="muted">
@@ -214,6 +240,7 @@ export default function AccountScreen() {
       <TextButton
         label={t('account.delete')}
         color="danger"
+        disabled={busy}
         onPress={() =>
           void guard(async () => {
             const first = await confirmDestructive(
@@ -242,16 +269,23 @@ export default function AccountScreen() {
           {
             label: t('account.signOutKeep'),
             hint: t('account.signOutKeepHint'),
-            onPress: () => void guard(() => signOutFromPhone(db, true)),
+            onPress: () =>
+              void guard(async () => {
+                await signOutFromPhone(db, true);
+                showToast(
+                  { title: t('account.signedOutKept'), detail: t('account.signedOutKeptDetail') },
+                  { tone: 'success' },
+                );
+              }),
           },
           {
             label: t('account.signOutErase'),
             hint: t('account.signOutEraseHint'),
             destructive: true,
+            afterDismiss: true,
             onPress: () =>
               void guard(async () => {
-                await signOutFromPhone(db, false);
-                router.replace('/onboarding');
+                await erasePhone();
               }),
           },
         ]}

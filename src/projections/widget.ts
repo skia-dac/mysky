@@ -53,6 +53,7 @@ type WidgetBaseTheme = Pick<
   | 'primary'
   | 'primarySoft'
   | 'onPrimary'
+  | 'border'
   | 'danger'
   | 'success'
   | 'warning'
@@ -133,7 +134,6 @@ export type WidgetLabels = {
   noExam: string;
   quickNote: string;
   quickTask: string;
-  quickAssignment: string;
   grades: string;
   noGrade: string;
   lastGrade: string;
@@ -142,13 +142,15 @@ export type WidgetLabels = {
   habits: string;
   noHabit: string;
   progress: string;
+  /** Écran de configuration Android (hors app) : nom de l'app et bouton de validation. */
+  appName: string;
+  ok: string;
 };
 
 export type WidgetLinks = {
   app: string;
   note: string;
   task: string;
-  assignment: string;
   study: string;
   grades: string;
   calendar: string;
@@ -177,7 +179,8 @@ export type WidgetData = {
   subjects: WidgetSubject[];
   grades: {
     overall: string | null;
-    last: { title: string; subject: string; value: string } | null;
+    /** `line` : « Dernière : 15/20 · Contrôle », déjà traduit (le widget n'a pas i18n). */
+    last: { title: string; subject: string; value: string; line: string } | null;
     subjects: { name: string; average: string; color: string }[];
   };
   month: { title: string; weekdays: string[]; cells: WidgetMonthCell[] };
@@ -207,12 +210,12 @@ export type WidgetExtras = {
 export const WIDGET_LINKS: WidgetLinks = {
   app: WIDGET_URL_BASE(),
   note: `${WIDGET_URL_BASE()}notes/new`,
-  task: `${WIDGET_URL_BASE()}work/form?kind=task`,
-  assignment: `${WIDGET_URL_BASE()}work/form?kind=assignment`,
+  // Une seule fiche de tâche : la matière (Études) se choisit dans la fiche.
+  task: `${WIDGET_URL_BASE()}work/form`,
   study: `${WIDGET_URL_BASE()}study`,
   grades: `${WIDGET_URL_BASE()}grades`,
   calendar: `${WIDGET_URL_BASE()}calendar`,
-  tasks: `${WIDGET_URL_BASE()}tasks`,
+  tasks: `${WIDGET_URL_BASE()}tasks?view=todo`,
   habits: `${WIDGET_URL_BASE()}habits`,
 };
 
@@ -248,6 +251,7 @@ export function pickWidgetTheme(colors: ColorTokens): WidgetTheme {
     primary: colors.primary,
     primarySoft: colors.primarySoft,
     onPrimary: colors.onPrimary,
+    border: colors.border,
     danger: colors.danger,
     success: colors.success,
     warning: colors.warning,
@@ -353,7 +357,11 @@ function buildSubjects(
         : '',
       nextCourseRoom: next?.room ?? '',
       openTasks: work.length,
-      nextDue: due ? `${due.title} · ${texts.weekdayShort(isoWeekday(due.dueDate))}` : '',
+      nextDue: due
+        ? due.dueDate
+          ? `${due.title} · ${texts.weekdayShort(isoWeekday(due.dueDate))}`
+          : due.title
+        : '',
       nextExam: exam ? examWhen(exam.date, today, texts) : '',
     };
   });
@@ -364,6 +372,17 @@ function examWhen(date: IsoDate, today: IsoDate, texts: WidgetTexts): string {
   return c.kind === 'inDays'
     ? texts.t('countdown.inDays', { count: c.days })
     : texts.t(`countdown.${c.kind}`);
+}
+
+function lastGrade(exam: TodayData['exams'][number], texts: WidgetTexts) {
+  const title = exam.title ?? texts.subjectName(exam.subjectId);
+  const value = formatGrade(((exam.grade ?? 0) / exam.gradeMax) * 20, texts.locale);
+  return {
+    title,
+    subject: texts.subjectName(exam.subjectId),
+    value,
+    line: texts.t('widget.lastGradeLine', { value, title }),
+  };
 }
 
 function buildGrades(
@@ -380,13 +399,7 @@ function buildGrades(
   const last = graded[0];
   return {
     overall: overall === null ? null : formatGrade(overall, texts.locale),
-    last: last
-      ? {
-          title: last.title ?? texts.subjectName(last.subjectId),
-          subject: texts.subjectName(last.subjectId),
-          value: formatGrade(((last.grade ?? 0) / last.gradeMax) * 20, texts.locale),
-        }
-      : null,
+    last: last ? lastGrade(last, texts) : null,
     subjects: by
       .filter((g) => g.average !== null)
       .slice(0, 6)
@@ -420,7 +433,7 @@ function buildMonth(
   const dueDays = new Set(
     data.work
       .filter((w) => w.status !== 'done')
-      .map((w) => w.dueDate)
+      .flatMap((w) => (w.dueDate ? [w.dueDate] : []))
       .concat(data.events.map((e) => e.date)),
   );
   const examDays = new Set(data.exams.map((e) => e.date));
@@ -526,7 +539,9 @@ export function buildWidgetData(
     ) ?? null;
 
   const open = data.work
-    .filter((w) => w.status !== 'done' && (w.dueDate <= today || isOverdue(w, now)))
+    .filter(
+      (w) => w.status !== 'done' && ((!!w.dueDate && w.dueDate <= today) || isOverdue(w, now)),
+    )
     .sort(compareWorkItems);
   const tasks: WidgetTask[] = open.slice(0, WIDGET_MAX_TASKS).map((w) => ({
     title: w.title,
@@ -606,7 +621,6 @@ export function buildWidgetData(
       noExam: texts.t('widget.noExam'),
       quickNote: texts.t('widget.quickNote'),
       quickTask: texts.t('widget.quickTask'),
-      quickAssignment: texts.t('widget.quickAssignment'),
       grades: texts.t('widget.grades'),
       noGrade: texts.t('widget.noGrade'),
       lastGrade: texts.t('widget.lastGrade'),
@@ -615,6 +629,8 @@ export function buildWidgetData(
       habits: texts.t('widget.habits'),
       noHabit: texts.t('widget.noHabit'),
       progress: texts.t('widget.progress'),
+      appName: texts.t('app.name'),
+      ok: texts.t('common.ok'),
     },
     light: pickWidgetTheme(themes.light),
     dark: pickWidgetTheme(themes.dark),
@@ -624,9 +640,16 @@ export function buildWidgetData(
 
 export type WidgetTimelineEntry = { date: Date; props: WidgetData };
 
+/** Jours couverts par la chronologie iOS (aujourd'hui compris) : le widget avance seul jusque-là. */
+export const WIDGET_TIMELINE_DAYS = 3;
+/** Nombre maximal d'entrées : iOS n'en conserve qu'un nombre limité par chronologie. */
+export const WIDGET_TIMELINE_MAX_ENTRIES = 60;
+
 /**
  * Chronologie pour iOS : une entrée maintenant, puis une à chaque début et fin de séance
- * du jour et à minuit, pour que « Prochain cours » avance sans que l'app soit ouverte.
+ * et à minuit, sur trois jours, pour que « Prochain cours » avance sans que l'app soit ouverte.
+ * Les moments sont pris dans l'ordre, jusqu'à la limite d'entrées : l'échéance la plus proche
+ * est toujours servie en premier.
  */
 export function buildWidgetTimeline(
   data: TodayData,
@@ -637,8 +660,9 @@ export function buildWidgetTimeline(
   extras: WidgetExtras = EMPTY_EXTRAS,
 ): WidgetTimelineEntry[] {
   const today = toIsoDate(now);
+  const last = addDaysIso(today, WIDGET_TIMELINE_DAYS - 1);
   const moments = new Set<number>([now.getTime()]);
-  for (const o of occurrencesInRange(data.series, today, today, data)) {
+  for (const o of occurrencesInRange(data.series, today, last, data)) {
     for (const t of [o.startTime, o.endTime]) {
       const at = atTime(o.date, t).getTime() + 1000;
       if (at > now.getTime()) moments.add(at);
@@ -649,10 +673,12 @@ export function buildWidgetTimeline(
     const end = plannedEnd(session).getTime() + 1000;
     if (end > now.getTime()) moments.add(end);
   }
-  moments.add(atTime(addDaysIso(today, 1), '00:00').getTime() + 1000);
+  for (let d = 1; d <= WIDGET_TIMELINE_DAYS; d += 1) {
+    moments.add(atTime(addDaysIso(today, d), '00:00').getTime() + 1000);
+  }
   return [...moments]
     .sort((a, b) => a - b)
-    .slice(0, 12)
+    .slice(0, WIDGET_TIMELINE_MAX_ENTRIES)
     .map((ms) => {
       const at = new Date(ms);
       return { date: at, props: buildWidgetData(data, subjects, at, texts, themes, extras) };

@@ -17,6 +17,7 @@ import {
 } from '@/modules/academic';
 import { createGoal, createLoan, createRecurring, createTransaction } from '@/modules/finance';
 import { saveProfile } from '@/modules/identity';
+import { createFeedback } from '@/modules/platform';
 import {
   addHabitCount,
   addSubtask,
@@ -49,16 +50,24 @@ jest.mock('expo-router', () => {
       replace: jest.fn(),
       back: jest.fn(),
       navigate: jest.fn(),
+      setParams: jest.fn(),
       dismissAll: jest.fn(),
+      canGoBack: () => true,
+      canDismiss: () => true,
     },
     useLocalSearchParams: () => mockParams,
+    useFocusEffect: (effect: () => void | (() => void)) => React.useEffect(effect, [effect]),
     Stack: { Screen: () => null },
     Tabs: Object.assign(
       ({ children }: { children: React.ReactNode }) =>
         React.createElement(React.Fragment, null, children),
       { Screen: () => null },
     ),
-    Redirect: () => null,
+    // Rend la cible, pour vérifier les redirections.
+    Redirect: ({ href }: { href: unknown }) => {
+      const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
+      return React.createElement(Text, null, `redirection:${JSON.stringify(href)}`);
+    },
     Link: ({ children }: { children: React.ReactNode }) =>
       React.createElement(React.Fragment, null, children),
   };
@@ -246,8 +255,21 @@ beforeAll(async () => {
     endTime: '06:00',
     rotation: 'A',
     validFrom: '2026-09-01',
+    // Le test tourne avec les espaces par défaut (Études + Perso) : le créneau doit être visible.
+    space: 'personal',
   });
   ids.noteCategory = await createNoteCategory(mockDb, { name: 'Idées', colorId: 'green' });
+  await createFeedback(
+    mockDb,
+    { kind: 'idea', area: 'tasks', message: 'Pouvoir trier les tâches par matière serait top.' },
+    { appVersion: '1.0.0', os: 'iOS 18.1', locale: 'fr' },
+  );
+  // Un conflit de synchronisation gardé de côté (version locale d'une matière remplacée).
+  await mockDb.runAsync(
+    `INSERT INTO sync_conflicts (id, entity, entity_id, local_payload, server_payload, created_at)
+     VALUES ('conflict', 'subjects', ?, ?, '{}', '2026-09-23T08:00:00.000Z')`,
+    [ids.subject, JSON.stringify({ id: ids.subject, name: 'Marketing (ancienne version)' })],
+  );
 });
 afterAll(() => mockDb.close());
 
@@ -258,6 +280,8 @@ type Case = {
   /** État de connexion simulé (par défaut : comptes pas configurés). */
   auth?: Record<string, unknown>;
   expect: string[];
+  /** Libellé d'accessibilité du bouton « + » que l'écran doit montrer. */
+  plus?: string;
 };
 
 const enabledOut = { ...signedOut, enabled: true };
@@ -286,7 +310,7 @@ const cases: Case[] = [
       'Chapitres 1 à 3',
       'Personnaliser cet écran',
       'ARGENT',
-      '1 en retard',
+      'TERMINÉES',
     ],
   },
   {
@@ -295,27 +319,76 @@ const cases: Case[] = [
     expect: ['Septembre 2026', 'Marketing stratégique'],
   },
   {
-    name: 'Notes',
-    load: () => require('@/app/(tabs)/notes') as { default: ComponentType },
-    expect: ['Les 4P'],
+    name: 'Carnet (vue retenue par défaut : À faire)',
+    plus: 'Nouvelle tâche',
+    load: () => require('@/app/(tabs)/tasks') as { default: ComponentType },
+    expect: ['Carnet', 'À faire', 'Étude de cas Marketing', 'En retard'],
   },
   {
-    name: 'Tâches',
+    name: 'Carnet — À faire',
+    plus: 'Nouvelle tâche',
     load: () => require('@/app/(tabs)/tasks') as { default: ComponentType },
-    expect: ['Étude de cas Marketing', 'En retard'],
+    params: { view: 'todo' },
+    expect: ['Carnet', 'Étude de cas Marketing', 'En retard'],
+  },
+  {
+    name: 'Carnet — Notes',
+    plus: 'Nouvelle note',
+    load: () => require('@/app/(tabs)/tasks') as { default: ComponentType },
+    params: { view: 'notes' },
+    expect: ['Carnet', 'À faire', 'Les 4P'],
+  },
+  {
+    name: 'Carnet — examens (tab=exam)',
+    load: () => require('@/app/(tabs)/tasks') as { default: ComponentType },
+    params: { view: 'todo', tab: 'exam' },
+    expect: ['Carnet', 'Contrôle continu'],
+  },
+  {
+    name: 'Ancienne route Notes',
+    load: () => require('@/app/(tabs)/notes') as { default: ComponentType },
+    expect: ['redirection:"/(tabs)/tasks?view=notes"'],
   },
   {
     name: 'Profil',
     load: () => require('@/app/profile/index') as { default: ComponentType },
-    expect: ['Awa Diallo', 'Marketing stratégique', 'Réglages'],
+    expect: ['Awa Diallo', 'Marketing stratégique', 'Réglages', 'Donner mon avis', 'Mes retours'],
+  },
+  {
+    name: 'Donner mon avis',
+    load: () => require('@/app/feedback/index') as { default: ComponentType },
+    params: { kind: 'bug', area: 'tasks', error: 'TypeError' },
+    expect: [
+      'Un problème',
+      'Une idée',
+      'Partie de l’app',
+      'Ça m’empêche d’utiliser l’app',
+      'Ajouter une capture',
+      'Joint automatiquement',
+      'Type d’erreur : TypeError',
+      'Envoyer par e-mail',
+    ],
+  },
+  {
+    name: 'Mes retours',
+    plus: 'Donner mon avis',
+    load: () => require('@/app/feedback/history') as { default: ComponentType },
+    expect: [
+      'Une idée · Carnet – À faire',
+      'Pouvoir trier les tâches',
+      'En attente d’envoi',
+      'Renvoyer maintenant',
+    ],
   },
   {
     name: 'Matières',
+    plus: 'Nouvelle matière',
     load: () => require('@/app/subjects/index') as { default: ComponentType },
     expect: ['Marketing stratégique', 'Prof. Martin'],
   },
   {
     name: 'Détail matière',
+    plus: 'Ajouter à cette matière',
     load: () => require('@/app/subjects/[id]') as { default: ComponentType },
     params: { id: 'subject' },
     expect: ['Marketing stratégique', 'Les 4P', 'Étude de cas Marketing', 'Prochain'],
@@ -328,6 +401,7 @@ const cases: Case[] = [
   },
   {
     name: 'Emplois du temps',
+    plus: 'Nouvel emploi du temps',
     load: () => require('@/app/timetables/index') as { default: ComponentType },
     expect: ['Semestre 1', 'Actif', 'Marketing stratégique'],
   },
@@ -365,7 +439,7 @@ const cases: Case[] = [
     name: 'Calendrier heures',
     load: () => require('@/app/(tabs)/calendar') as { default: ComponentType },
     params: { mode: 'hours' },
-    expect: ['Heures', 'Appui long sur un élément', 'Tâches et devoirs'],
+    expect: ['Heures', 'Appui long sur un élément', 'Tâches'],
   },
   {
     name: 'Argent',
@@ -382,11 +456,7 @@ const cases: Case[] = [
     name: 'Saisie rapide',
     load: () => require('@/app/money/add') as { default: ComponentType },
     params: { kind: 'expense' },
-    expect: [
-      'Nourriture',
-      'Chaussures',
-      'Aujourd’hui, par défaut. Touche la date si c’était un autre jour.',
-    ],
+    expect: ['Nourriture', 'Chaussures', 'Tout voir', 'Aujourd’hui', 'Hier', 'Ajouter une note'],
   },
   {
     name: 'Modifier une opération',
@@ -406,6 +476,7 @@ const cases: Case[] = [
   },
   {
     name: 'Charges fixes',
+    plus: 'Ajouter une charge fixe ou une tontine',
     load: () => require('@/app/money/recurring') as { default: ComponentType },
     expect: ['Loyer', 'Tontine du quartier', 'Le 28 de chaque mois'],
   },
@@ -417,6 +488,7 @@ const cases: Case[] = [
   },
   {
     name: 'Épargne',
+    plus: 'Nouvel objectif',
     load: () => require('@/app/money/goals') as { default: ComponentType },
     expect: ['Téléphone', 'Mettre de côté'],
   },
@@ -428,6 +500,7 @@ const cases: Case[] = [
   },
   {
     name: 'Prêts',
+    plus: 'Nouveau prêt',
     load: () => require('@/app/money/loans') as { default: ComponentType },
     expect: ['Kevin', 'On m’a rendu…'],
   },
@@ -440,6 +513,18 @@ const cases: Case[] = [
     name: 'Réglages argent',
     load: () => require('@/app/money/settings') as { default: ComponentType },
     expect: ['Ta période de budget', 'Masquer les montants dans les widgets', 'Nouvelle catégorie'],
+  },
+  {
+    name: 'Nouvelle catégorie d’argent',
+    load: () => require('@/app/money/category-form') as { default: ComponentType },
+    expect: [
+      'Ta catégorie',
+      'Idées',
+      'Crédit téléphone',
+      'Icône',
+      'Couleur',
+      'Ajouter la catégorie',
+    ],
   },
   {
     name: 'Bilan du soir',
@@ -476,6 +561,7 @@ const cases: Case[] = [
   },
   {
     name: 'Vacances',
+    plus: 'Nouvelle période',
     load: () => require('@/app/off-periods/index') as { default: ComponentType },
     expect: ['Toussaint', 'Cours suspendus'],
   },
@@ -483,7 +569,7 @@ const cases: Case[] = [
     name: 'Formulaire vacances',
     load: () => require('@/app/off-periods/form') as { default: ComponentType },
     params: { id: 'off' },
-    expect: ['Toussaint', 'séance(s) ne s’afficheront pas'],
+    expect: ['Toussaint', 'séance ne s’affichera pas'],
   },
   {
     name: 'Détail devoir',
@@ -495,7 +581,26 @@ const cases: Case[] = [
     name: 'Formulaire tâche',
     load: () => require('@/app/work/form') as { default: ComponentType },
     params: { id: 'task', kind: 'task' },
-    expect: ['Enregistrer la tâche', 'Rappel', 'Durée estimée'],
+    // À la modification, la matière se rattache ou se retire (« Aucune »).
+    expect: [
+      'Enregistrer la tâche',
+      'Plus d’options',
+      'Statut',
+      'Matière (facultatif)',
+      'Marketing stratégique',
+    ],
+  },
+  {
+    name: 'Formulaire devoir (matière modifiable)',
+    load: () => require('@/app/work/form') as { default: ComponentType },
+    params: { id: 'assignment', kind: 'assignment' },
+    expect: ['Enregistrer la tâche', 'Matière (facultatif)', 'Marketing stratégique'],
+  },
+  {
+    name: 'Nouvelle tâche (matière facultative)',
+    load: () => require('@/app/work/form') as { default: ComponentType },
+    params: { subjectId: 'subject' },
+    expect: ['Matière (facultatif)', 'Marketing stratégique', 'Enregistrer la tâche'],
   },
   {
     name: 'Détail tâche avec étapes',
@@ -513,13 +618,13 @@ const cases: Case[] = [
     name: 'Formulaire examen',
     load: () => require('@/app/exams/form') as { default: ComponentType },
     params: { id: 'exam' },
-    expect: ['Enregistrer l’examen', '7 jour(s) avant'],
+    expect: ['Enregistrer l’examen', '7 jours avant'],
   },
   {
     name: 'Formulaire événement',
     load: () => require('@/app/events/form') as { default: ComponentType },
     params: { id: 'event' },
-    expect: ['Réunion asso', 'Enregistrer l’événement'],
+    expect: ['Réunion asso', 'Enregistrer le rendez-vous'],
   },
   {
     name: 'Note',
@@ -541,7 +646,8 @@ const cases: Case[] = [
   {
     name: 'Ajout rapide',
     load: () => require('@/app/add') as { default: ComponentType },
-    expect: ['Devoir', 'Examen', 'Note', 'Cours'],
+    // « Autre » du + : sans la note, la tâche ni le rendez-vous, déjà dans le menu.
+    expect: ['Examen', 'Cours', 'Matière'],
   },
   {
     name: 'Recherche',
@@ -551,7 +657,7 @@ const cases: Case[] = [
   {
     name: 'Notifications',
     load: () => require('@/app/notifications') as { default: ComponentType },
-    expect: ['rappel(s) dans les'],
+    expect: ['rappels dans les'],
   },
   {
     name: 'Réglages',
@@ -563,6 +669,7 @@ const cases: Case[] = [
       'Mode focus',
       'Verrouiller MySky',
       'Politique de confidentialité',
+      'Donner mon avis',
       'Couleur principale',
       'Taille du texte',
       'Bilan du soir',
@@ -591,6 +698,7 @@ const cases: Case[] = [
   },
   {
     name: 'Mes habitudes',
+    plus: 'Nouvelle habitude',
     load: () => require('@/app/habits/index') as { default: ComponentType },
     expect: ['Faire du sport', '3 / 8 verres', 'Fatigue', 'Nuit courte', 'Suggestions'],
   },
@@ -645,6 +753,12 @@ const cases: Case[] = [
     ],
   },
   {
+    name: 'Conflits de synchronisation',
+    load: () => require('@/app/account/conflicts') as { default: ComponentType },
+    auth: signedIn,
+    expect: ['Marketing (ancienne version)', 'Matière', 'Restaurer ma version', 'Ignorer'],
+  },
+  {
     name: 'Connexion',
     load: () => require('@/app/auth/sign-in') as { default: ComponentType },
     auth: enabledOut,
@@ -686,6 +800,7 @@ const cases: Case[] = [
   },
   {
     name: 'Mon planning',
+    plus: 'Ajouter au planning',
     load: () => require('@/app/planning/index') as { default: ComponentType },
     expect: ['Ma semaine type', 'Garde de nuit', 'Copier la semaine dernière'],
   },
@@ -697,8 +812,9 @@ const cases: Case[] = [
   },
   {
     name: 'Catégories de notes',
+    plus: 'Nouvelle catégorie',
     load: () => require('@/app/notes/categories') as { default: ComponentType },
-    expect: ['Idées', 'Nouvelle catégorie'],
+    expect: ['Idées'],
   },
   {
     name: 'Formulaire catégorie de notes',
@@ -714,6 +830,7 @@ const cases: Case[] = [
 ];
 
 describe.each(cases)('écran $name', (c) => {
+  // Aujourd'hui charge presque toute l'app : sur la machine de CI, 5 s ne suffisent pas.
   it('s’affiche avec ses données', async () => {
     mockAuth = c.auth ?? signedOut;
     for (const k of Object.keys(mockParams)) delete mockParams[k];
@@ -740,5 +857,6 @@ describe.each(cases)('écran $name', (c) => {
         .catch(() => screen.findAllByDisplayValue(re, {}, { timeout: 3000 }));
       expect(found.length).toBeGreaterThan(0);
     }
-  });
+    if (c.plus) expect(screen.getByLabelText(c.plus)).toBeTruthy();
+  }, 20_000);
 });

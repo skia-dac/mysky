@@ -2,7 +2,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { asDb } from './compat';
 import { migrate } from './migrate';
-import { migrations } from './migrations';
+import { migrationPreparations, migrations } from './migrations';
+import { repairDivergentSchema } from './repair';
 
 export const DATABASE_NAME = 'mysky.db';
 
@@ -13,5 +14,8 @@ export const DATABASE_NAME = 'mysky.db';
  */
 export async function setupDatabase(db: SQLiteDatabase): Promise<void> {
   await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-  await migrate(asDb(db), migrations);
+  // Une base de développement peut annoncer une version sans en avoir les colonnes : on répare
+  // d'abord ce qui manque, puis on migre normalement.
+  await repairDivergentSchema(asDb(db));
+  await migrate(asDb(db), migrations, migrationPreparations);
 }

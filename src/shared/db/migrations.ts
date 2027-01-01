@@ -1,4 +1,4 @@
-import type { Migration } from './migrate';
+import type { Migration, MigrationPreparations } from './migrate';
 
 /**
  * Colonnes communes à toutes les données synchronisées (architecture §7.2).
@@ -13,6 +13,52 @@ export const SYNC_COLUMNS = `
   sync_status TEXT NOT NULL DEFAULT 'pending_create'
     CHECK (sync_status IN ('synced', 'pending_create', 'pending_update', 'pending_delete', 'conflict'))
 `;
+
+/**
+ * Exceptions de cours : une seule ligne vivante par (série, date). Les doublons vivants (deux
+ * appareils hors ligne, ancienne version de l'app) sont supprimés logiquement en gardant le plus
+ * petit id — la même règle que la synchronisation (engine.ts) — et la suppression part par la file
+ * d'envoi pour que le serveur et les autres appareils l'apprennent.
+ */
+export const DEDUPE_ALIVE_COURSE_EXCEPTIONS = `
+  INSERT INTO sync_outbox (mutation_id, entity, entity_id, operation, payload, base_version, created_at)
+  SELECT lower(hex(randomblob(16))), 'course_exceptions', d.id, 'delete',
+    json_object(
+      'deleted_at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+      'updated_at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    ),
+    d.version, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  FROM course_exceptions d
+  WHERE d.deleted_at IS NULL AND EXISTS (
+    SELECT 1 FROM course_exceptions k
+    WHERE k.series_id = d.series_id AND k.date = d.date AND k.deleted_at IS NULL AND k.id < d.id
+  );
+  UPDATE course_exceptions
+  SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    sync_status = 'pending_delete'
+  WHERE deleted_at IS NULL AND EXISTS (
+    SELECT 1 FROM course_exceptions k
+    WHERE k.series_id = course_exceptions.series_id AND k.date = course_exceptions.date
+      AND k.deleted_at IS NULL AND k.id < course_exceptions.id
+  );
+`;
+
+/**
+ * Préparations exécutées juste avant une migration publiée (voir `MigrationPreparations`).
+ * v16 crée un index unique sur les exceptions vivantes : sans ce nettoyage, une base qui a des
+ * doublons échouerait à la v16 et l'app ne démarrerait plus.
+ */
+export const migrationPreparations: MigrationPreparations = {
+  16: DEDUPE_ALIVE_COURSE_EXCEPTIONS,
+};
+
+/**
+ * Colonnes des tables `tasks` et `assignments` (migration 20, reconstruction de la table) : la
+ * liste est écrite ici une fois pour toutes, la migration publiée ne change jamais.
+ */
+const WORK_COLUMNS_V20 =
+  'id, created_at, updated_at, deleted_at, version, sync_status, title, description, subject_id, due_date, due_time, priority, status, completed_at, reminder_at, repeat_rule, estimated_minutes, space, repeat_parent_id';
 
 /**
  * Liste des migrations. Règles :
@@ -439,6 +485,113 @@ export const migrations: readonly Migration[] = [
       );
       CREATE INDEX idx_habit_checkpoints_habit ON habit_checkpoints (habit_id, date);
       UPDATE habits SET tracks_body = 1 WHERE icon = 'activity';
+    `,
+  },
+  {
+    version: 16,
+    name: 'prêts : devise ; exceptions de cours : une seule ligne vivante par (série, date)',
+    sql: `
+      ALTER TABLE money_loans ADD COLUMN currency TEXT NOT NULL DEFAULT 'XAF';
+      UPDATE money_loans SET currency = (
+        SELECT currency FROM money_transactions
+        WHERE loan_id = money_loans.id ORDER BY date, created_at LIMIT 1
+      ) WHERE EXISTS (SELECT 1 FROM money_transactions WHERE loan_id = money_loans.id);
+      CREATE UNIQUE INDEX idx_course_exceptions_series_date_alive
+        ON course_exceptions (series_id, date) WHERE deleted_at IS NULL;
+    `,
+  },
+  {
+    version: 17,
+    name: 'retours des utilisateurs (« Donner mon avis ») : table locale, hors synchronisation',
+    sql: `
+      CREATE TABLE feedback (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('bug', 'idea', 'other')),
+        area TEXT NOT NULL DEFAULT 'other',
+        message TEXT NOT NULL,
+        blocking INTEGER NOT NULL DEFAULT 0,
+        contact_email TEXT,
+        screenshot_path TEXT,
+        error_name TEXT,
+        app_version TEXT NOT NULL,
+        os TEXT NOT NULL,
+        locale TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent')),
+        sent_at TEXT,
+        created_at TEXT NOT NULL,
+        error_code TEXT
+      );
+      CREATE INDEX idx_feedback_status ON feedback (status, created_at);
+    `,
+  },
+  {
+    version: 18,
+    name: 'tâches répétées : lien vers l’occurrence qui a créé la suivante',
+    sql: `
+      ALTER TABLE tasks ADD COLUMN repeat_parent_id TEXT;
+      ALTER TABLE assignments ADD COLUMN repeat_parent_id TEXT;
+      CREATE INDEX idx_tasks_repeat_parent ON tasks (repeat_parent_id);
+      CREATE INDEX idx_assignments_repeat_parent ON assignments (repeat_parent_id);
+    `,
+  },
+  {
+    version: 19,
+    name: 'exceptions de cours : doublons vivants supprimés, index unique assuré',
+    sql: `
+      ${DEDUPE_ALIVE_COURSE_EXCEPTIONS}
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_course_exceptions_series_date_alive
+        ON course_exceptions (series_id, date) WHERE deleted_at IS NULL;
+    `,
+  },
+  {
+    version: 20,
+    name: 'tâches et devoirs « sans date » : échéance facultative',
+    // SQLite ne sait pas retirer un NOT NULL : la table est recréée à l'identique (mêmes colonnes,
+    // mêmes contraintes, mêmes index), avec \`due_date\` facultative. Aucune table ne pointe vers
+    // elles : la copie garde tout (ids, versions, état de synchronisation).
+    sql: `
+      CREATE TABLE tasks_new (${SYNC_COLUMNS},
+        title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+        description TEXT,
+        subject_id TEXT REFERENCES subjects (id),
+        due_date TEXT,
+        due_time TEXT,
+        priority TEXT NOT NULL CHECK (priority IN ('low', 'normal', 'important', 'urgent')),
+        status TEXT NOT NULL CHECK (status IN ('todo', 'in_progress', 'done')),
+        completed_at TEXT,
+        reminder_at TEXT,
+        repeat_rule TEXT NOT NULL DEFAULT 'none',
+        estimated_minutes INTEGER,
+        space TEXT NOT NULL DEFAULT 'personal',
+        repeat_parent_id TEXT
+      );
+      INSERT INTO tasks_new (${WORK_COLUMNS_V20})
+        SELECT ${WORK_COLUMNS_V20} FROM tasks;
+      DROP TABLE tasks;
+      ALTER TABLE tasks_new RENAME TO tasks;
+      CREATE INDEX idx_tasks_due ON tasks (due_date);
+      CREATE INDEX idx_tasks_repeat_parent ON tasks (repeat_parent_id);
+      CREATE TABLE assignments_new (${SYNC_COLUMNS},
+        title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+        description TEXT,
+        subject_id TEXT REFERENCES subjects (id),
+        due_date TEXT,
+        due_time TEXT,
+        priority TEXT NOT NULL CHECK (priority IN ('low', 'normal', 'important', 'urgent')),
+        status TEXT NOT NULL CHECK (status IN ('todo', 'in_progress', 'done')),
+        completed_at TEXT,
+        reminder_at TEXT,
+        repeat_rule TEXT NOT NULL DEFAULT 'none',
+        estimated_minutes INTEGER,
+        space TEXT NOT NULL DEFAULT 'study',
+        repeat_parent_id TEXT
+      );
+      INSERT INTO assignments_new (${WORK_COLUMNS_V20})
+        SELECT ${WORK_COLUMNS_V20} FROM assignments;
+      DROP TABLE assignments;
+      ALTER TABLE assignments_new RENAME TO assignments;
+      CREATE INDEX idx_assignments_due ON assignments (due_date);
+      CREATE INDEX idx_assignments_repeat_parent ON assignments (repeat_parent_id);
     `,
   },
 ];

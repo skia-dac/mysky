@@ -31,6 +31,16 @@ module.exports = defineConfig([
               group: ['@/modules/*/*'],
               message: "Importe un module par son point d'entrée : '@/modules/<nom>'.",
             },
+            {
+              group: ['@react-navigation/*'],
+              message:
+                "Depuis le SDK 56, expo-router refuse react-navigation : importe depuis 'expo-router/react-navigation' (ou 'expo-router/js-tabs').",
+            },
+            {
+              group: ['expo-router/build/*'],
+              message:
+                "Chemin interne d'expo-router, qui change sans prévenir : importe depuis 'expo-router', 'expo-router/js-tabs' ou 'expo-router/react-navigation'.",
+            },
           ],
         },
       ],

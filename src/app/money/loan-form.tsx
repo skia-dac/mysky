@@ -1,12 +1,19 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Stack, useLocalSearchParams } from 'expo-router';
+
+import { goBack } from '@/components/navigation';
+import { EditLoadView } from '@/components/EditLoadView';
+import { useEditLoad } from '@/hooks/useEditLoad';
+import { useDirty, useUnsavedGuard } from '@/hooks/useUnsavedGuard';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
   createLoan,
   deleteLoan,
+  currencies,
   getLoan,
   getMoneyPrefs,
+  isCurrency,
   parseAmount,
   updateLoan,
   type LoanDirection,
@@ -14,6 +21,7 @@ import {
 import { toIsoDate } from '@/shared/dates';
 import { useDb } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
+import { ValidationError } from '@/shared/validation';
 import {
   AppText,
   confirmDestructive,
@@ -23,6 +31,8 @@ import {
   showError,
   TextButton,
   TextField,
+  fieldLimits,
+  moneyLimit,
   useSave,
 } from '@/shared/ui';
 
@@ -41,20 +51,32 @@ export default function LoanFormScreen() {
   const [date, setDate] = useState(today);
   const [dueDate, setDueDate] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  const { errors, saving, run, setErrors } = useSave();
+  const { errors, saving, run } = useSave();
 
-  useEffect(() => {
-    void (async () => {
-      setCurrency((await getMoneyPrefs(db)).currency);
-      if (!params.id) return;
-      const l = await getLoan(db, params.id);
+  // Devise des réglages, et le prêt à la modification : les champs n'apparaissent qu'une fois lus,
+  // jamais écrasés pendant la saisie.
+  const load = useEditLoad(
+    params.id ?? 'new',
+    async () => {
+      const prefs = await getMoneyPrefs(db);
+      if (!params.id) return { currency: prefs.currency, loan: null };
+      const loan = await getLoan(db, params.id);
+      return loan ? { currency: prefs.currency, loan } : null;
+    },
+    ({ currency: c, loan: l }) => {
+      setCurrency(c);
       if (!l) return;
       setDirection(l.direction);
       setPerson(l.person);
       setDueDate(l.dueDate);
       setNote(l.note ?? '');
-    })();
-  }, [db, params.id]);
+    },
+  );
+  const { dirty } = useDirty(
+    { direction, person, amount, date, dueDate, note },
+    load.state === 'ready',
+  );
+  const leave = useUnsavedGuard(dirty);
 
   const submit = () =>
     run(async () => {
@@ -62,13 +84,10 @@ export default function LoanFormScreen() {
       if (params.id) await updateLoan(db, params.id, input);
       else {
         const minor = parseAmount(amount, currency);
-        if (!minor) {
-          setErrors({ amount: 'money.invalidAmount' });
-          return;
-        }
+        if (!minor) throw new ValidationError({ amount: 'money.invalidAmount' });
         await createLoan(db, input, { amountMinor: minor, currency, date });
       }
-      router.back();
+      leave(goBack);
     });
 
   const remove = async () => {
@@ -80,10 +99,19 @@ export default function LoanFormScreen() {
     );
     if (ok)
       deleteLoan(db, params.id).then(
-        () => router.back(),
+        () => leave(goBack),
         (e: unknown) => showError(userMessageKey(e)),
       );
   };
+
+  if (load.state !== 'ready')
+    return (
+      <EditLoadView
+        state={load.state}
+        onRetry={load.retry}
+        title={params.id ? t('money.editLoan') : t('money.newLoan')}
+      />
+    );
 
   return (
     <FormScreen
@@ -99,6 +127,7 @@ export default function LoanFormScreen() {
       <Stack.Screen options={{ title: params.id ? t('money.editLoan') : t('money.newLoan') }} />
       {!params.id ? (
         <Segmented
+          accessibilityLabel={t('money.loanDirection')}
           value={direction}
           onChange={setDirection}
           options={[
@@ -113,6 +142,7 @@ export default function LoanFormScreen() {
         value={person}
         onChangeText={setPerson}
         error={errors.person}
+        limit={fieldLimits.person}
         placeholder={t('money.personPlaceholder')}
       />
       {!params.id ? (
@@ -123,7 +153,7 @@ export default function LoanFormScreen() {
             value={amount}
             onChangeText={setAmount}
             error={errors.amount ?? errors.amountMinor}
-            keyboardType="decimal-pad"
+            limit={moneyLimit(isCurrency(currency) ? currencies[currency].decimals : 2)}
             placeholder="0"
           />
           <DateTimeField
@@ -148,6 +178,8 @@ export default function LoanFormScreen() {
         label={t('money.note')}
         value={note}
         onChangeText={setNote}
+        error={errors.note}
+        limit={fieldLimits.note200}
         placeholder={t('common.optional')}
       />
     </FormScreen>

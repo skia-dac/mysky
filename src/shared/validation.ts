@@ -62,6 +62,13 @@ export function isValidationError(error: unknown): error is ValidationError {
   return error instanceof ValidationError;
 }
 
+const MESSAGE_PREFIXES = ['validation.', 'money.', 'auth.'];
+
+/** Un message zod par défaut (technique, en anglais) devient « Valeur non valide ». */
+function userMessage(message: string): string {
+  return MESSAGE_PREFIXES.some((p) => message.startsWith(p)) ? message : 'validation.invalid';
+}
+
 /** Valide une saisie ; lève ValidationError (avec l'erreur de chaque champ) si elle est incorrecte. */
 export function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   const result = schema.safeParse(input);
@@ -69,7 +76,19 @@ export function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.ou
   const fields: FieldErrors = {};
   for (const issue of result.error.issues) {
     const key = String(issue.path[0] ?? '_form');
-    fields[key] ??= issue.message;
+    fields[key] ??= userMessage(issue.message);
   }
   throw new ValidationError(fields);
+}
+
+/**
+ * Valeur d'une énumération lue en base (ou reçue du serveur) : une valeur inconnue, venue d'une
+ * version plus récente de l'app, retombe sur `fallback` au lieu de traverser jusqu'aux `switch`.
+ */
+export function enumOr<T extends string>(
+  values: readonly T[],
+  value: string | null | undefined,
+  fallback: T,
+): T {
+  return (values as readonly string[]).includes(value ?? '') ? (value as T) : fallback;
 }

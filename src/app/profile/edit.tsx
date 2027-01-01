@@ -1,9 +1,14 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
-import { router, Stack } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Stack } from 'expo-router';
+
+import { goBack } from '@/components/navigation';
+import { EditLoadView } from '@/components/EditLoadView';
+import { useEditLoad } from '@/hooks/useEditLoad';
+import { useDirty, useUnsavedGuard } from '@/hooks/useUnsavedGuard';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import {
   getProfile,
@@ -17,7 +22,17 @@ import { useSpaces } from '@/shared/SpacesContext';
 import { useDb } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
 import { useTheme } from '@/shared/theme';
-import { AppText, FormScreen, showError, TextButton, TextField, useSave } from '@/shared/ui';
+import {
+  AppText,
+  confirmDestructive,
+  FormScreen,
+  showError,
+  TextButton,
+  TextField,
+  fieldLimits,
+  useSave,
+  Tappable,
+} from '@/shared/ui';
 
 /** Modification du profil (§6). */
 export default function ProfileEditScreen() {
@@ -37,8 +52,12 @@ export default function ProfileEditScreen() {
   const { errors, saving, run } = useSave();
   const set = (patch: Partial<ProfileInput>) => setForm((f) => ({ ...f, ...patch }));
 
-  useEffect(() => {
-    void getProfile(db).then((p) => {
+  // Le profil est toujours « modifié » : les champs n'apparaissent qu'une fois lu. Pas encore de
+  // profil : le formulaire vide est le bon point de départ (ce n'est pas « introuvable »).
+  const load = useEditLoad(
+    'profile',
+    async () => (await getProfile(db)) ?? false,
+    (p) => {
       if (!p) return;
       setForm({
         firstName: p.firstName,
@@ -49,13 +68,16 @@ export default function ProfileEditScreen() {
         academicYear: p.academicYear,
       });
       setPhoto(p.photoPath);
-    });
-  }, [db]);
+    },
+  );
+  // La photo est enregistrée tout de suite : seuls les champs comptent comme modifiés.
+  const { dirty } = useDirty(form, load.state === 'ready');
+  const leave = useUnsavedGuard(dirty);
 
   const submit = () =>
     run(async () => {
       await saveProfile(db, form);
-      router.back();
+      leave(goBack);
     });
 
   const changePhoto = async () => {
@@ -71,6 +93,12 @@ export default function ProfileEditScreen() {
   };
 
   const removePhoto = async () => {
+    const ok = await confirmDestructive(
+      t('profile.removePhotoTitle'),
+      t('profile.removePhotoMessage'),
+      t('common.remove'),
+    );
+    if (!ok) return;
     try {
       if (photo) deleteLocalFile(photo);
       await setProfilePhoto(db, null);
@@ -80,11 +108,14 @@ export default function ProfileEditScreen() {
     }
   };
 
+  if (load.state !== 'ready')
+    return <EditLoadView state={load.state} onRetry={load.retry} title={t('profile.edit')} />;
+
   return (
     <FormScreen submitLabel={t('profile.save')} onSubmit={submit} saving={saving}>
       <Stack.Screen options={{ title: t('profile.edit') }} />
       <View style={{ alignItems: 'center', gap: spacing.sm }}>
-        <Pressable
+        <Tappable
           accessibilityRole="button"
           accessibilityLabel={t('profile.changePhoto')}
           onPress={() => void changePhoto()}
@@ -114,7 +145,7 @@ export default function ProfileEditScreen() {
               <Feather name="user" size={40} color={colors.onPrimary} />
             )}
           </View>
-        </Pressable>
+        </Tappable>
         <View style={{ flexDirection: 'row', gap: spacing.lg }}>
           <TextButton label={t('profile.changePhoto')} onPress={() => void changePhoto()} />
           {photo ? (
@@ -133,6 +164,7 @@ export default function ProfileEditScreen() {
             value={form.firstName ?? ''}
             onChangeText={(firstName) => set({ firstName })}
             error={errors.firstName}
+            limit={fieldLimits.firstName}
             autoFocus
             autoCapitalize="words"
           />
@@ -143,6 +175,7 @@ export default function ProfileEditScreen() {
             value={form.lastName ?? ''}
             onChangeText={(lastName) => set({ lastName })}
             error={errors.lastName}
+            limit={fieldLimits.lastName}
             autoCapitalize="words"
           />
         </View>
@@ -155,6 +188,7 @@ export default function ProfileEditScreen() {
             value={form.university ?? ''}
             onChangeText={(university) => set({ university })}
             error={errors.university}
+            limit={fieldLimits.university}
             placeholder={t('common.optional')}
           />
           <TextField
@@ -162,6 +196,7 @@ export default function ProfileEditScreen() {
             value={form.field ?? ''}
             onChangeText={(field) => set({ field })}
             error={errors.field}
+            limit={fieldLimits.studyField}
             placeholder={t('common.optional')}
           />
           <View style={{ flexDirection: 'row', gap: spacing.md }}>
@@ -171,6 +206,7 @@ export default function ProfileEditScreen() {
                 value={form.level ?? ''}
                 onChangeText={(level) => set({ level })}
                 error={errors.level}
+                limit={fieldLimits.level}
                 placeholder={t('common.optional')}
               />
             </View>
@@ -180,6 +216,7 @@ export default function ProfileEditScreen() {
                 value={form.academicYear ?? ''}
                 onChangeText={(academicYear) => set({ academicYear })}
                 error={errors.academicYear}
+                limit={fieldLimits.academicYear}
                 placeholder={t('profile.academicYearPlaceholder')}
               />
             </View>

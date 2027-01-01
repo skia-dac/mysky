@@ -1,8 +1,11 @@
 import Feather from '@expo/vector-icons/Feather';
-import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
+import { TextInput, View, type TextInputProps } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { fonts, minTouchSize, useTheme } from '../theme';
+import { SEARCH_MAX } from '../fieldLimits';
+import { minTouchSize, useTheme } from '../theme';
+import { useInputProps } from './inputProps';
+import { Tappable } from './Tappable';
 
 type Props = Omit<TextInputProps, 'value' | 'onChangeText'> & {
   value: string;
@@ -15,7 +18,8 @@ type Props = Omit<TextInputProps, 'value' | 'onChangeText'> & {
 /** Champ de recherche avec sa croix d'effacement, identique sur iPhone et Android. */
 export function SearchInput({ value, onChangeText, placeholder, emphasized, ...rest }: Props) {
   const { t } = useTranslation();
-  const { colors, radius, spacing } = useTheme();
+  const { colors, radius, spacing, text } = useTheme();
+  const inputProps = useInputProps();
   return (
     <View
       style={{
@@ -33,30 +37,38 @@ export function SearchInput({ value, onChangeText, placeholder, emphasized, ...r
       <Feather name="search" size={18} color={colors.muted} />
       <TextInput
         accessibilityLabel={placeholder}
+        {...inputProps}
         value={value}
-        onChangeText={onChangeText}
+        onChangeText={(next) => onChangeText(next.slice(0, SEARCH_MAX))}
+        maxLength={SEARCH_MAX}
         placeholder={placeholder}
-        placeholderTextColor={colors.muted}
         returnKeyType="search"
         autoCorrect={false}
         style={{
           flex: 1,
           color: colors.text,
-          fontFamily: fonts.body,
-          fontSize: 16,
+          fontFamily: text.input.fontFamily,
+          fontSize: text.input.fontSize,
           minHeight: minTouchSize,
         }}
         {...rest}
       />
       {value ? (
-        <Pressable
+        <Tappable
           accessibilityRole="button"
           accessibilityLabel={t('common.clearSearch')}
           onPress={() => onChangeText('')}
           hitSlop={10}
+          style={{
+            minHeight: minTouchSize,
+            minWidth: minTouchSize,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: -spacing.sm,
+          }}
         >
           <Feather name="x-circle" size={18} color={colors.muted} />
-        </Pressable>
+        </Tappable>
       ) : null}
     </View>
   );

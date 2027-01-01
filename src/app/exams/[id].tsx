@@ -1,4 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+
+import { goBack } from '@/components/navigation';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
 
@@ -30,6 +32,7 @@ import {
   SectionHeader,
   showError,
   TextButton,
+  LoadingScreen,
 } from '@/shared/ui';
 
 export default function ExamDetailScreen() {
@@ -47,7 +50,7 @@ export default function ExamDetailScreen() {
     [id],
   );
 
-  if (exam.loading) return null;
+  if (exam.loading) return <LoadingScreen />;
   const e = exam.data;
   if (!e) return <EmptyState icon="alert-circle" title={t('errors.itemNotFound')} />;
 
@@ -85,9 +88,7 @@ export default function ExamDetailScreen() {
         <AppText variant="title" style={{ color: strong }}>
           {subject?.name ?? ''}
         </AppText>
-        <AppText variant="title" style={{ fontSize: 34, lineHeight: 40 }}>
-          {labels.countdown(c)}
-        </AppText>
+        <AppText variant="display">{labels.countdown(c)}</AppText>
       </View>
       <Card>
         <ListRow
@@ -187,7 +188,7 @@ export default function ExamDetailScreen() {
           ).then((ok) => {
             if (ok)
               deleteExam(db, e.id).then(
-                () => router.back(),
+                () => goBack(),
                 (err: unknown) => showError(userMessageKey(err)),
               );
           });

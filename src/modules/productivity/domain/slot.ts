@@ -9,6 +9,7 @@ import {
   type IsoDate,
   type Time,
 } from '@/shared/dates';
+import { fieldLimits } from '@/shared/fieldLimits';
 import { spaceSchema, type SpaceId } from '@/shared/spaces';
 import { isoDate, optionalText, requiredText, time } from '@/shared/validation';
 
@@ -24,15 +25,15 @@ export type SlotRotation = (typeof slotRotations)[number];
 
 export const slotInputSchema = z
   .object({
-    title: requiredText(80),
+    title: requiredText(fieldLimits.title80.max),
     weekdays: z
       .array(z.number().int().min(1).max(7))
       .min(1, { error: 'validation.pickDay' })
       .transform((d) => [...new Set(d)].sort()),
     startTime: time,
     endTime: time,
-    location: optionalText(80),
-    note: optionalText(500),
+    location: optionalText(fieldLimits.location.max),
+    note: optionalText(fieldLimits.description500.max),
     rotation: z.enum(slotRotations).default('every'),
     validFrom: isoDate,
     validUntil: isoDate.nullish().transform((v) => v ?? null),
@@ -43,7 +44,7 @@ export const slotInputSchema = z
     if (s.startTime === s.endTime)
       ctx.addIssue({ code: 'custom', path: ['endTime'], message: 'validation.endAfterStart' });
     if (s.validUntil && s.validUntil < s.validFrom)
-      ctx.addIssue({ code: 'custom', path: ['validUntil'], message: 'validation.endAfterStart' });
+      ctx.addIssue({ code: 'custom', path: ['validUntil'], message: 'validation.untilAfterFrom' });
   });
 
 export type SlotInput = z.input<typeof slotInputSchema>;
@@ -82,10 +83,19 @@ export function slotIdOf(e: Pick<PersonalEvent, 'id'>): string {
   return e.id.slice(SLOT_EVENT_PREFIX.length).split(':')[0] ?? '';
 }
 
+/** Suffixe de la seconde moitié d'une séance de nuit (`slot:<id>:<date>:next`, le lendemain 00:00–fin). */
+export const SLOT_NEXT_SUFFIX = ':next';
+
+/** Seconde moitié (lendemain matin) d'une séance de nuit ? */
+export function isSlotNextPart(e: Pick<PersonalEvent, 'id'>): boolean {
+  return isSlotEvent(e) && e.id.endsWith(SLOT_NEXT_SUFFIX);
+}
+
 /**
  * Les séances des créneaux entre `from` et `to`, sous forme d'événements (calculées, jamais
  * enregistrées) : elles apparaissent partout où les rendez-vous apparaissent. Une séance de nuit
- * est affichée le jour où elle commence, jusqu'à minuit.
+ * donne deux événements : le jour où elle commence (jusqu'à 23:59) et le lendemain
+ * (`00:00`–fin, id suffixé `:next`).
  */
 export function slotOccurrences(
   slots: readonly Slot[],
@@ -95,22 +105,37 @@ export function slotOccurrences(
   weekStart: number,
 ): PersonalEvent[] {
   const out: PersonalEvent[] = [];
-  for (let d = from; d <= to; d = addDaysIso(d, 1)) {
+  // On part de la veille : une séance de nuit commencée la veille déborde sur `from`.
+  for (let d = addDaysIso(from, -1); d <= to; d = addDaysIso(d, 1)) {
     const wd = isoWeekday(d);
     for (const s of slots) {
       if (!s.weekdays.includes(wd)) continue;
       if (d < s.validFrom || (s.validUntil && d > s.validUntil)) continue;
       if (s.rotation !== 'every' && rotationOf(d, anchor, weekStart) !== s.rotation) continue;
-      out.push({
-        id: `${SLOT_EVENT_PREFIX}${s.id}:${d}`,
-        title: s.title,
-        date: d,
-        startTime: s.startTime,
-        endTime: isOvernight(s) ? '23:59' : s.endTime,
-        description: s.location,
-        reminderAt: null,
-        space: s.space,
-      });
+      const overnight = isOvernight(s);
+      if (d >= from)
+        out.push({
+          id: `${SLOT_EVENT_PREFIX}${s.id}:${d}`,
+          title: s.title,
+          date: d,
+          startTime: s.startTime,
+          endTime: overnight ? '23:59' : s.endTime,
+          description: s.location,
+          reminderAt: null,
+          space: s.space,
+        });
+      const next = addDaysIso(d, 1);
+      if (overnight && next <= to)
+        out.push({
+          id: `${SLOT_EVENT_PREFIX}${s.id}:${d}${SLOT_NEXT_SUFFIX}`,
+          title: s.title,
+          date: next,
+          startTime: '00:00',
+          endTime: s.endTime,
+          description: s.location,
+          reminderAt: null,
+          space: s.space,
+        });
     }
   }
   return out;
@@ -120,7 +145,6 @@ export function slotOccurrences(
 export function copyWeekInputs(
   events: readonly PersonalEvent[],
   lastWeekFrom: IsoDate,
-  space: SpaceId,
 ): {
   title: string;
   date: IsoDate;
@@ -136,9 +160,7 @@ export function copyWeekInputs(
       .map((e) => `${e.date}|${e.startTime ?? ''}|${e.title}`),
   );
   return events
-    .filter(
-      (e) => !isSlotEvent(e) && e.space === space && e.date >= lastWeekFrom && e.date <= lastWeekTo,
-    )
+    .filter((e) => !isSlotEvent(e) && e.date >= lastWeekFrom && e.date <= lastWeekTo)
     .map((e) => ({
       title: e.title,
       date: addDaysIso(e.date, 7),

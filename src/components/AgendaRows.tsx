@@ -4,18 +4,16 @@ import { View } from 'react-native';
 
 import { eventHref } from './eventHref';
 import { useLabels } from '@/hooks/useLabels';
+import { useWorkActions } from '@/hooks/useWorkActions';
 import { colorOf, countdown, type Exam, type Occurrence, type Subject } from '@/modules/academic';
 import {
   isOverdue,
   isSlotEvent,
-  setWorkStatus,
   type PersonalEvent,
   type RevisionBlock,
   type WorkItem,
 } from '@/modules/productivity';
 import { toIsoDate } from '@/shared/dates';
-import { useDb } from '@/shared/db';
-import { userMessageKey } from '@/shared/errors';
 import { formatShortDate } from '@/shared/format';
 import { useTheme } from '@/shared/theme';
 import {
@@ -23,13 +21,18 @@ import {
   Checkbox,
   Chip,
   IconBadge,
+  itemTypes,
   ListRow,
-  showError,
+  Settle,
   SubjectBar,
   SwipeRow,
+  type ItemTypeStyle,
+  type SwipeAccessibility,
 } from '@/shared/ui';
 
 type SubjectMap = ReadonlyMap<string, Subject>;
+
+const badge = ({ icon, color, background }: ItemTypeStyle) => ({ icon, color, background });
 
 export function CourseRow({
   occurrence,
@@ -46,8 +49,17 @@ export function CourseRow({
   const details = [labels.courseType(occurrence.courseType), occurrence.room, occurrence.teacher]
     .filter(Boolean)
     .join(' · ');
+  const status = cancelled
+    ? { label: t('occurrence.cancelled'), tone: 'danger' as const }
+    : occurrence.status === 'modified'
+      ? { label: t('occurrence.modified'), tone: 'warning' as const }
+      : null;
+  const time = `${occurrence.startTime} – ${occurrence.endTime}`;
   return (
     <ListRow
+      accessibilityLabel={[occurrence.title ?? subject?.name ?? '', time, details]
+        .filter(Boolean)
+        .join(', ')}
       title={occurrence.title ?? subject?.name ?? ''}
       subtitle={details}
       struck={cancelled}
@@ -70,13 +82,8 @@ export function CourseRow({
           <SubjectBar color={colorOf(subject)} />
         </View>
       }
-      trailing={
-        cancelled ? (
-          <Chip label={t('occurrence.cancelled')} tone="danger" />
-        ) : occurrence.status === 'modified' ? (
-          <Chip label={t('occurrence.modified')} tone="warning" />
-        ) : undefined
-      }
+      trailing={status ? <Chip label={status.label} tone={status.tone} /> : undefined}
+      trailingLabel={status?.label}
     />
   );
 }
@@ -89,11 +96,17 @@ export function WorkRow({
   showDate,
   onPostpone,
   progress,
+  showKind,
 }: {
   item: WorkItem;
   subjects: SubjectMap;
   now: Date;
   showDate?: boolean;
+  /**
+   * Le type (« Tâche ») en tête du sous-titre : seulement dans une liste qui mêle plusieurs types
+   * (calendrier). Dans une liste de tâches, il se répéterait sur chaque ligne.
+   */
+  showKind?: boolean;
   /** Active le glisser : à droite pour terminer, à gauche pour reporter. */
   onPostpone?: (item: WorkItem) => void;
   /** Avancement de la checklist, s'il y en a une. */
@@ -101,24 +114,43 @@ export function WorkRow({
 }) {
   const { t } = useTranslation();
   const labels = useLabels();
-  const db = useDb();
+  const actions = useWorkActions();
   const subject = item.subjectId ? subjects.get(item.subjectId) : undefined;
   const done = item.status === 'done';
   const late = isOverdue(item, now);
-  const when = [showDate ? formatShortDate(item.dueDate, labels.lang) : null, item.dueTime]
+  const when = [
+    showDate && item.dueDate ? formatShortDate(item.dueDate, labels.lang) : null,
+    item.dueTime,
+  ]
     .filter(Boolean)
     .join(' · ');
-  const toggle = () =>
-    setWorkStatus(db, item.kind, item.id, done ? 'todo' : 'done').catch((e: unknown) =>
-      showError(userMessageKey(e)),
-    );
+  const toggle = () => void actions.setDone(item, !done);
+  const flag = late
+    ? { label: t('status.overdue'), tone: 'danger' as const }
+    : item.priority === 'urgent' || item.priority === 'important'
+      ? { label: labels.priority(item.priority), tone: 'warning' as const }
+      : null;
 
-  const row = (
+  const swipe = {
+    right: { label: t('work.markDone'), icon: 'check', color: 'success', onAction: toggle },
+    // Sans date, il n'y a rien à reporter : pas de glisser à gauche.
+    left: item.dueDate
+      ? {
+          label: t('postpone.action'),
+          icon: 'clock' as const,
+          color: 'warning' as const,
+          onAction: () => onPostpone?.(item),
+        }
+      : undefined,
+  } as const;
+
+  const line = (a11y?: SwipeAccessibility) => (
     <ListRow
+      {...a11y}
       title={item.title}
       struck={done}
       subtitle={[
-        t(`calendarItem.${item.kind}`),
+        showKind ? t(`calendarItem.${item.kind}`) : null,
         subject?.name,
         when,
         item.estimatedMinutes ? labels.duration(item.estimatedMinutes) : null,
@@ -128,32 +160,21 @@ export function WorkRow({
       ]
         .filter(Boolean)
         .join(' · ')}
-      leading={<Checkbox checked={done} onToggle={toggle} accessibilityLabel={item.title} />}
-      trailing={
-        late ? (
-          <Chip label={t('status.overdue')} tone="danger" />
-        ) : item.priority === 'urgent' || item.priority === 'important' ? (
-          <Chip label={labels.priority(item.priority)} tone="warning" />
-        ) : undefined
-      }
+      control={<Checkbox checked={done} onToggle={toggle} accessibilityLabel={item.title} />}
+      trailing={flag ? <Chip label={flag.label} tone={flag.tone} /> : undefined}
+      trailingLabel={flag?.label}
       onPress={() =>
         router.push({ pathname: '/work/[id]', params: { id: item.id, kind: item.kind } })
       }
     />
   );
-  if (!onPostpone || done) return row;
+  if (!onPostpone) return <Settle done={done}>{line()}</Settle>;
   return (
-    <SwipeRow
-      right={{ label: t('work.markDone'), icon: 'check', color: 'success', onAction: toggle }}
-      left={{
-        label: t('postpone.action'),
-        icon: 'clock',
-        color: 'warning',
-        onAction: () => onPostpone(item),
-      }}
-    >
-      {row}
-    </SwipeRow>
+    <Settle done={done}>
+      <SwipeRow enabled={!done} right={swipe.right} left={swipe.left}>
+        {line}
+      </SwipeRow>
+    </Settle>
   );
 }
 
@@ -162,18 +183,20 @@ export function ExamRow({ exam, subjects, now }: { exam: Exam; subjects: Subject
   const labels = useLabels();
   const subject = subjects.get(exam.subjectId);
   const c = countdown(exam.date, toIsoDate(now));
+  const remaining = c.kind === 'past' ? null : labels.countdown(c);
   return (
     <ListRow
       title={[t('calendarItem.exam'), subject?.name].filter(Boolean).join(' · ')}
       subtitle={[exam.title, formatShortDate(exam.date, labels.lang), exam.time, exam.room]
         .filter(Boolean)
         .join(' · ')}
-      leading={<IconBadge icon="award" color="danger" background="dangerSoft" />}
+      leading={<IconBadge {...badge(itemTypes.exam)} />}
       trailing={
-        c.kind === 'past' ? undefined : (
-          <Chip label={labels.countdown(c)} tone={c.kind === 'inDays' ? 'primary' : 'warning'} />
-        )
+        remaining ? (
+          <Chip label={remaining} tone={c.kind === 'inDays' ? 'primary' : 'warning'} />
+        ) : undefined
       }
+      trailingLabel={remaining}
       onPress={() => router.push({ pathname: '/exams/[id]', params: { id: exam.id } })}
     />
   );
@@ -190,13 +213,7 @@ export function EventRow({ event }: { event: PersonalEvent }) {
       subtitle={[isSlotEvent(event) ? t('planning.slot') : t('calendarItem.event'), time].join(
         ' · ',
       )}
-      leading={
-        <IconBadge
-          icon={isSlotEvent(event) ? 'repeat' : 'star'}
-          color="warning"
-          background="warningSoft"
-        />
-      }
+      leading={<IconBadge {...badge(isSlotEvent(event) ? itemTypes.slot : itemTypes.event)} />}
       onPress={() => router.push(eventHref(event))}
     />
   );
@@ -218,13 +235,14 @@ export function RevisionRow({ block, subjects }: { block: RevisionBlock; subject
         .join(' · ')}
       struck={block.status === 'skipped'}
       leading={
-        <IconBadge
-          icon={done ? 'check' : 'book-open'}
-          color={done ? 'success' : 'primary'}
-          background={done ? 'successSoft' : 'primarySoft'}
-        />
+        done ? (
+          <IconBadge icon="check" color="success" background="successSoft" />
+        ) : (
+          <IconBadge {...badge(itemTypes.revision)} />
+        )
       }
       trailing={done ? <Chip label={t('revision.status.done')} tone="success" /> : undefined}
+      trailingLabel={done ? t('revision.status.done') : null}
       onPress={() => router.push({ pathname: '/revision/[id]', params: { id: block.id } })}
     />
   );

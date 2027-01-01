@@ -1,22 +1,38 @@
 import Feather from '@expo/vector-icons/Feather';
 import { router, type Href } from 'expo-router';
-import { Fragment } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
+import Animated, {
+  FadeInDown,
+  FadeOut,
+  LinearTransition,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { useLabels } from '@/hooks/useLabels';
 import { colorOf, type Subject } from '@/modules/academic';
 import { eventHref } from '@/components/eventHref';
-import { SpaceTag } from '@/components/SpaceUi';
-import { blockMinutes, isSlotEvent, workSpace } from '@/modules/productivity';
+import { blockMinutes, isSlotEvent } from '@/modules/productivity';
 import type { DayEntry, DayLine, NextCourse } from '@/projections';
 import { toTime } from '@/shared/dates';
 import { formatDuration } from '@/shared/format';
-import type { SpaceId } from '@/shared/spaces';
-import { minTouchSize, useTheme } from '@/shared/theme';
-import { AppText, SectionHeader } from '@/shared/ui';
+import { bodyMaxFontSizeMultiplier, minTouchSize, useTheme, fonts } from '@/shared/theme';
+import { AppText, SectionHeader, Tappable } from '@/shared/ui';
 
-const TIME_WIDTH = 46;
+/**
+ * Largeur de la colonne des heures (« 09:00 ») : suit la taille de police choisie dans l'app et
+ * celle du téléphone, pour que l'heure ne soit jamais coupée en très grand texte.
+ */
+const timeWidth = (fontSize: number, fontScale: number) =>
+  Math.round(fontSize * Math.min(Math.max(fontScale, 1), bodyMaxFontSizeMultiplier) * 3.1);
+const slide = LinearTransition.duration(450);
+const easeNext = FadeInDown.duration(320).springify().damping(18).stiffness(170);
+const leaveNext = FadeOut.duration(180);
 
 /**
  * « Ta journée » : tout ce qui a une heure aujourd'hui sur une seule ligne du temps, avec le
@@ -35,10 +51,33 @@ export function DayLineCard({
 }) {
   const { t } = useTranslation();
   const { spacing } = useTheme();
+  const reduced = useReducedMotion();
   const nextKey = next
     ? `course-${next.occurrence.seriesId}-${next.occurrence.originalDate}`
     : null;
   const total = line.entries.length;
+  const move = reduced ? undefined : slide;
+
+  const slots: { key: string; body: ReactNode }[] = [];
+  line.entries.forEach((e, i) => {
+    if (i === line.nowIndex) slots.push({ key: 'now', body: <NowLine now={now} /> });
+    const last = i === total - 1;
+    slots.push({
+      key: e.key,
+      body:
+        e.key === nextKey && next ? (
+          <Animated.View
+            entering={reduced ? undefined : easeNext}
+            exiting={reduced ? undefined : leaveNext}
+          >
+            <NextRow entry={e} next={next} subjects={subjects} last={last} />
+          </Animated.View>
+        ) : (
+          <Row entry={e} subjects={subjects} past={line.pastKeys.has(e.key)} last={last} />
+        ),
+    });
+  });
+  if (line.nowIndex === total) slots.push({ key: 'now', body: <NowLine now={now} /> });
 
   return (
     <>
@@ -55,23 +94,12 @@ export function DayLineCard({
       {total === 0 ? (
         <AppText color="muted">{t('dayline.empty')}</AppText>
       ) : (
-        <View style={{ gap: 0 }}>
-          {line.entries.map((e, i) => (
-            <Fragment key={e.key}>
-              {i === line.nowIndex ? <NowLine now={now} /> : null}
-              {e.key === nextKey && next ? (
-                <NextRow entry={e} next={next} subjects={subjects} last={i === total - 1} />
-              ) : (
-                <Row
-                  entry={e}
-                  subjects={subjects}
-                  past={line.pastKeys.has(e.key)}
-                  last={i === total - 1}
-                />
-              )}
-            </Fragment>
+        <View>
+          {slots.map((slot) => (
+            <Animated.View key={slot.key} layout={move}>
+              {slot.body}
+            </Animated.View>
           ))}
-          {line.nowIndex === total ? <NowLine now={now} /> : null}
         </View>
       )}
       <View style={{ height: spacing.xs }} />
@@ -81,7 +109,15 @@ export function DayLineCard({
 
 function NowLine({ now }: { now: Date }) {
   const { t } = useTranslation();
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, text } = useTheme();
+  const { fontScale } = useWindowDimensions();
+  const reduced = useReducedMotion();
+  const opacity = useSharedValue(1);
+  useEffect(() => {
+    if (reduced) return;
+    opacity.value = withRepeat(withTiming(0.35, { duration: 900 }), -1, true);
+  }, [opacity, reduced]);
+  const pulse = useAnimatedStyle(() => ({ opacity: opacity.value }));
   return (
     <View
       accessibilityLabel={t('dayline.nowA11y', { time: toTime(now) })}
@@ -93,11 +129,17 @@ function NowLine({ now }: { now: Date }) {
         marginVertical: spacing.xs,
       }}
     >
-      <AppText variant="caption" color="danger" style={{ width: TIME_WIDTH, fontWeight: '700' }}>
+      <AppText
+        variant="caption"
+        color="danger"
+        style={{ width: timeWidth(text.caption.fontSize, fontScale), fontFamily: fonts.bodyBold }}
+      >
         {toTime(now)}
       </AppText>
-      <View style={{ flex: 1, height: 2, backgroundColor: colors.danger, borderRadius: 1 }} />
-      <AppText variant="caption" color="danger" style={{ fontWeight: '700' }}>
+      <Animated.View
+        style={[{ flex: 1, height: 2, backgroundColor: colors.danger, borderRadius: 1 }, pulse]}
+      />
+      <AppText variant="caption" color="danger" style={{ fontFamily: fonts.bodyBold }}>
         {t('dayline.now')}
       </AppText>
     </View>
@@ -118,13 +160,14 @@ function Rail({
   last: boolean;
   muted: boolean;
 }) {
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, text } = useTheme();
+  const { fontScale } = useWindowDimensions();
   return (
     <>
       <AppText
         variant="bodyStrong"
         color={muted ? 'muted' : 'text'}
-        style={{ width: TIME_WIDTH, paddingTop: spacing.sm }}
+        style={{ width: timeWidth(text.bodyStrong.fontSize, fontScale), paddingTop: spacing.sm }}
       >
         {time ?? ''}
       </AppText>
@@ -212,7 +255,7 @@ function Row({
       const s = w.subjectId ? subjects.get(w.subjectId) : undefined;
       title = w.title;
       detail = [
-        w.kind === 'task' ? t('add.task') : t('add.assignment'),
+        t('add.task'),
         s?.name,
         w.estimatedMinutes ? formatDuration(w.estimatedMinutes) : null,
       ]
@@ -225,15 +268,15 @@ function Row({
   }
 
   return (
-    <Pressable
+    <Tappable
       accessibilityRole="button"
       accessibilityLabel={`${entry.start ?? t('dayline.allDay')}, ${title}${detail ? `, ${detail}` : ''}`}
       onPress={() => router.push(href)}
-      style={({ pressed }) => ({
+      style={() => ({
         flexDirection: 'row',
         gap: spacing.md,
         minHeight: last ? minTouchSize + 8 : 60,
-        opacity: pressed ? 0.7 : past ? 0.6 : 1,
+        opacity: past ? 0.6 : 1,
       })}
     >
       <Rail time={entry.start} dot={dot} hollow={hollow} last={last} muted={past} />
@@ -251,24 +294,8 @@ function Row({
           </AppText>
         ) : null}
       </View>
-      <View style={{ paddingTop: spacing.sm }}>
-        <SpaceTag space={entrySpace(entry)} />
-      </View>
-    </Pressable>
+    </Tappable>
   );
-}
-
-/** Espace d'un moment de la journée (étiquette quand plusieurs espaces sont actifs). */
-function entrySpace(entry: DayEntry): SpaceId {
-  switch (entry.kind) {
-    case 'course':
-    case 'revision':
-      return 'study';
-    case 'event':
-      return entry.event.space;
-    case 'work':
-      return workSpace(entry.item);
-  }
 }
 
 /** Le prochain cours (ou celui en cours) : une carte colorée, avec « Prendre des notes ». */
@@ -306,7 +333,7 @@ function NextRow({
           overflow: 'hidden',
         }}
       >
-        <Pressable
+        <Tappable
           accessibilityRole="button"
           accessibilityLabel={`${when} : ${name}, ${where}`}
           onPress={() =>
@@ -315,13 +342,12 @@ function NextRow({
               params: { id: o.seriesId, date: o.originalDate },
             })
           }
-          style={({ pressed }) => ({
+          style={() => ({
             flex: 1,
             paddingVertical: spacing.md,
             paddingLeft: spacing.lg,
             paddingRight: spacing.sm,
-            gap: 2,
-            opacity: pressed ? 0.85 : 1,
+            gap: spacing.xxs,
           })}
         >
           <AppText variant="label" color="onPrimary" style={{ letterSpacing: 1 }}>
@@ -333,8 +359,8 @@ function NextRow({
           <AppText variant="caption" color="onPrimary" numberOfLines={1}>
             {where}
           </AppText>
-        </Pressable>
-        <Pressable
+        </Tappable>
+        <Tappable
           accessibilityRole="button"
           accessibilityLabel={t('notes.takeNotes')}
           onPress={() =>
@@ -348,7 +374,7 @@ function NextRow({
               },
             })
           }
-          style={({ pressed }) => ({
+          style={() => ({
             width: minTouchSize,
             height: minTouchSize,
             marginRight: spacing.md,
@@ -356,11 +382,10 @@ function NextRow({
             backgroundColor: colors.onPrimary,
             alignItems: 'center',
             justifyContent: 'center',
-            opacity: pressed ? 0.85 : 1,
           })}
         >
           <Feather name="edit-3" size={20} color={colors.primary} />
-        </Pressable>
+        </Tappable>
       </View>
     </View>
   );

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { addDaysIso, fromIsoDate, isoWeekday, toIsoDate, type IsoDate } from '@/shared/dates';
+import { fieldLimits, MONEY_MAX_MINOR } from '@/shared/fieldLimits';
 import { isoDate, optionalId, optionalText, optionalTime, requiredText } from '@/shared/validation';
 
 /**
@@ -19,12 +20,13 @@ export const MAX_REMINDERS = 3;
 const amount = z
   .number({ error: 'money.invalidAmount' })
   .int({ error: 'money.invalidAmount' })
-  .positive({ error: 'money.invalidAmount' });
+  .positive({ error: 'money.invalidAmount' })
+  .max(MONEY_MAX_MINOR, { error: 'money.invalidAmount' });
 
 export const recurringInputSchema = z
   .object({
     kind: z.enum(recurringKinds),
-    name: requiredText(60),
+    name: requiredText(fieldLimits.name60.max),
     categoryId: optionalId,
     amountMinor: amount,
     currency: z.string().min(3).max(3),
@@ -46,7 +48,7 @@ export const recurringInputSchema = z
     payoutMinor: amount.nullish().transform((v) => v ?? null),
     /** Le tour compte tout seul comme une entrée d'argent le jour venu (modifiable). */
     payoutAuto: z.boolean().default(true),
-    note: optionalText(200),
+    note: optionalText(fieldLimits.note200.max),
   })
   .superRefine((r, ctx) => {
     if (r.endDate && r.endDate < r.startDate)
@@ -141,4 +143,18 @@ export function dueItems(
   return out.sort(
     (a, b) => a.date.localeCompare(b.date) || a.recurring.name.localeCompare(b.recurring.name),
   );
+}
+
+/**
+ * « Charges mensuelles » : total des charges fixes actives dans une devise (une charge
+ * hebdomadaire compte 52/12 mois). Les autres devises ne sont pas additionnées.
+ */
+export function monthlyChargesTotal(recurring: readonly Recurring[], currency: string): number {
+  return recurring
+    .filter((r) => r.kind === 'charge' && r.active && r.currency === currency)
+    .reduce(
+      (s, r) =>
+        s + (r.frequency === 'weekly' ? Math.round((r.amountMinor * 52) / 12) : r.amountMinor),
+      0,
+    );
 }

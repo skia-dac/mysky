@@ -1,9 +1,13 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { Stack, useLocalSearchParams } from 'expo-router';
 
-import { SpacePicker } from '@/components/SpaceUi';
+import { goBack } from '@/components/navigation';
+import { EditLoadView } from '@/components/EditLoadView';
+import { useEditLoad } from '@/hooks/useEditLoad';
+import { useDirty, useUnsavedGuard } from '@/hooks/useUnsavedGuard';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { View } from 'react-native';
+
 import { useLabels } from '@/hooks/useLabels';
 import { useWeekStart } from '@/hooks/useWeekStart';
 import {
@@ -18,8 +22,7 @@ import {
 import { toIsoDate, weekdayOrder } from '@/shared/dates';
 import { useDb } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
-import { useSpaces } from '@/shared/SpacesContext';
-import { subjectColors, useTheme } from '@/shared/theme';
+import { minTouchSize, subjectColors, useTheme } from '@/shared/theme';
 import {
   AppText,
   ChoiceChips,
@@ -30,7 +33,9 @@ import {
   showError,
   TextButton,
   TextField,
+  fieldLimits,
   useSave,
+  Tappable,
 } from '@/shared/ui';
 
 /** Créneau fixe du planning : jours, heures, rotation A / B, période de validité. */
@@ -38,9 +43,8 @@ export default function SlotFormScreen() {
   const { t } = useTranslation();
   const labels = useLabels();
   const db = useDb();
-  const { colors, scheme } = useTheme();
+  const { colors, radius, scheme, spacing } = useTheme();
   const weekStart = useWeekStart();
-  const spaces = useSpaces();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [form, setForm] = useState<SlotInput>({
     title: '',
@@ -53,21 +57,20 @@ export default function SlotFormScreen() {
     validFrom: toIsoDate(new Date()),
     validUntil: null,
     colorId: 'blue',
-    space: spaces.has('work') ? 'work' : 'personal',
   });
   const { errors, saving, run } = useSave();
   const set = (patch: Partial<SlotInput>) => setForm((f) => ({ ...f, ...patch }));
 
-  useEffect(() => {
-    if (!id) return;
-    void getSlot(db, id).then((s) => s && setForm(s));
-  }, [db, id]);
+  // Modification : les champs n'apparaissent qu'une fois le créneau lu (jamais écrasés).
+  const load = useEditLoad(id, (slotId) => getSlot(db, slotId), setForm);
+  const { dirty } = useDirty(form, load.state === 'ready');
+  const leave = useUnsavedGuard(dirty);
 
   const submit = () =>
     run(async () => {
       if (id) await updateSlot(db, id, form);
       else await createSlot(db, form);
-      router.back();
+      leave(goBack);
     });
 
   const remove = async () => {
@@ -80,7 +83,7 @@ export default function SlotFormScreen() {
     if (!ok) return;
     try {
       await deleteSlot(db, id);
-      router.back();
+      leave(goBack);
     } catch (e) {
       showError(userMessageKey(e));
     }
@@ -89,6 +92,9 @@ export default function SlotFormScreen() {
   const days = form.weekdays ?? [];
   const toggleDay = (d: number) =>
     set({ weekdays: days.includes(d) ? days.filter((x) => x !== d) : [...days, d] });
+
+  if (load.state !== 'ready')
+    return <EditLoadView state={load.state} onRetry={load.retry} title={t('planning.editSlot')} />;
 
   return (
     <FormScreen
@@ -108,13 +114,9 @@ export default function SlotFormScreen() {
         value={form.title}
         onChangeText={(title) => set({ title })}
         error={errors.title}
+        limit={fieldLimits.title80}
         placeholder={t('planning.slotTitlePlaceholder')}
         autoFocus={!id}
-      />
-      <SpacePicker
-        value={form.space ?? 'work'}
-        onChange={(space) => set({ space })}
-        allowStudy={false}
       />
       <ChoiceChips
         label={t('planning.days')}
@@ -130,7 +132,7 @@ export default function SlotFormScreen() {
           {t(errors.weekdays)}
         </AppText>
       ) : null}
-      <View style={{ flexDirection: 'row', gap: 12 }}>
+      <View style={{ flexDirection: 'row', gap: spacing.md }}>
         <View style={{ flex: 1 }}>
           <DateTimeField
             label={t('planning.start')}
@@ -168,9 +170,10 @@ export default function SlotFormScreen() {
         value={form.location ?? ''}
         onChangeText={(location) => set({ location })}
         error={errors.location}
+        limit={fieldLimits.location}
         placeholder={t('common.optional')}
       />
-      <View style={{ flexDirection: 'row', gap: 12 }}>
+      <View style={{ flexDirection: 'row', gap: spacing.md }}>
         <View style={{ flex: 1 }}>
           <DateTimeField
             label={t('planning.from')}
@@ -193,20 +196,20 @@ export default function SlotFormScreen() {
         </View>
       </View>
       <FieldShell label={t('subjects.color')}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }}>
           {subjectColors.map((c, i) => {
             const selected = form.colorId === c.id;
             return (
-              <Pressable
+              <Tappable
                 key={c.id}
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
                 accessibilityLabel={t('subjects.colorName', { n: i + 1 })}
                 onPress={() => set({ colorId: c.id })}
                 style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 22,
+                  width: minTouchSize,
+                  height: minTouchSize,
+                  borderRadius: radius.pill,
                   backgroundColor: scheme === 'dark' ? c.strongDark : c.strong,
                   borderWidth: selected ? 3 : 0,
                   borderColor: colors.text,
@@ -221,6 +224,7 @@ export default function SlotFormScreen() {
         value={form.note ?? ''}
         onChangeText={(note) => set({ note })}
         error={errors.note}
+        limit={fieldLimits.description500}
         placeholder={t('common.optional')}
         multiline
       />

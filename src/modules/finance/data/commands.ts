@@ -1,7 +1,7 @@
 import type { IsoDate } from '@/shared/dates';
 import { write, type Db, type EntityWriter, type Values } from '@/shared/db';
 import { AppError } from '@/shared/errors';
-import { parseInput } from '@/shared/validation';
+import { parseInput, ValidationError } from '@/shared/validation';
 
 import {
   categoryInputSchema,
@@ -34,14 +34,38 @@ function transactionValues(input: TransactionInput): Values {
   };
 }
 
+/**
+ * Un remboursement (`lend_back` / `borrow_back`) ne peut pas dépasser le reste dû du prêt
+ * (`exceptId` = l'opération en cours de modification, non comptée).
+ */
+async function assertRepaymentFits(w: EntityWriter, values: Values, exceptId: string | null) {
+  const kind = values.kind;
+  if ((kind !== 'lend_back' && kind !== 'borrow_back') || !values.loan_id) return;
+  const [out, back] = kind === 'lend_back' ? ['lend', 'lend_back'] : ['borrow', 'borrow_back'];
+  const row = await w.db.getFirstAsync<{ outstanding: number | null }>(
+    `SELECT SUM(CASE WHEN kind = ? THEN amount_minor WHEN kind = ? THEN -amount_minor ELSE 0 END)
+       AS outstanding
+     FROM money_transactions WHERE ${ALIVE} AND loan_id = ? AND id != ?`,
+    [out, back, values.loan_id, exceptId ?? ''],
+  );
+  if ((values.amount_minor as number) > (row?.outstanding ?? 0))
+    throw new ValidationError({ amountMinor: 'money.repayTooMuch' });
+}
+
 export async function createTransaction(db: Db, input: TransactionInput): Promise<string> {
   const values = transactionValues(input);
-  return write(db, (w) => w.insert('money_transactions', values));
+  return write(db, async (w) => {
+    await assertRepaymentFits(w, values, null);
+    return w.insert('money_transactions', values);
+  });
 }
 
 export async function updateTransaction(db: Db, id: string, input: TransactionInput) {
   const values = transactionValues(input);
-  return write(db, (w) => w.update('money_transactions', id, values));
+  return write(db, async (w) => {
+    await assertRepaymentFits(w, values, id);
+    await w.update('money_transactions', id, values);
+  });
 }
 
 export async function deleteTransaction(db: Db, id: string) {
@@ -125,14 +149,16 @@ export async function createRecurring(db: Db, input: RecurringInput): Promise<st
 export async function updateRecurring(db: Db, id: string, input: RecurringInput) {
   const values = recurringValues(input);
   return write(db, async (w) => {
-    const current = await w.db.getFirstAsync<{ payout_date: string | null }>(
-      'SELECT payout_date FROM money_recurring WHERE id = ?',
-      [id],
-    );
+    const current = await w.db.getFirstAsync<{
+      payout_date: string | null;
+      end_date: string | null;
+    }>(`SELECT payout_date, end_date FROM money_recurring WHERE id = ? AND ${ALIVE}`, [id]);
+    if (!current) throw new AppError('notFound');
     // Nouveau tour de tontine : il sera compté à sa nouvelle date.
-    const reset: Values =
-      current && current.payout_date !== values.payout_date ? { payout_recorded: 0 } : {};
-    await w.update('money_recurring', id, { ...values, ...reset });
+    const reset: Values = current.payout_date !== values.payout_date ? { payout_recorded: 0 } : {};
+    // Date de fin non fournie (`undefined`) : celle déjà enregistrée est gardée ; `null` l'efface.
+    const endDate: Values = input.endDate === undefined ? { end_date: current.end_date } : {};
+    await w.update('money_recurring', id, { ...values, ...reset, ...endDate });
   });
 }
 
@@ -279,7 +305,7 @@ export async function createLoan(
   const kind = values.direction === 'lent' ? 'lend' : 'borrow';
   const tx = transactionValues({ kind, ...first });
   return write(db, async (w) => {
-    const id = await w.insert('money_loans', { ...values, closed: 0 });
+    const id = await w.insert('money_loans', { ...values, closed: 0, currency: first.currency });
     await w.insert('money_transactions', { ...tx, loan_id: id, note: values.person as string });
     return id;
   });

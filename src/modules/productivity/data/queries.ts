@@ -33,6 +33,20 @@ export async function getWorkItem(db: Db, kind: WorkKind, id: string) {
   return row ? toWorkItem(kind)(row) : null;
 }
 
+/**
+ * Un élément dont on ne connaît que l'id (lien sans `kind`) : cherché dans les tâches, puis dans
+ * les devoirs. Le type vient de la table où il est trouvé.
+ */
+export async function findWorkItem(db: Db, id: string) {
+  return (await getWorkItem(db, 'task', id)) ?? (await getWorkItem(db, 'assignment', id));
+}
+
+/** Avec `kind` connu : lecture directe ; sinon recherche dans les deux tables. */
+export async function getWorkItemOfKind(db: Db, kind: string | undefined, id: string) {
+  if (kind === 'task' || kind === 'assignment') return getWorkItem(db, kind, id);
+  return findWorkItem(db, id);
+}
+
 export async function listPersonalEvents(db: Db) {
   const rows = await db.getAllAsync<PersonalEventRow>(
     `SELECT * FROM personal_events WHERE ${ALIVE} ORDER BY date, start_time`,
@@ -77,6 +91,31 @@ export async function searchPersonalEvents(db: Db, query: string) {
   const rows = await db.getAllAsync<PersonalEventRow>(
     `SELECT * FROM personal_events WHERE ${ALIVE} AND (title LIKE ? OR description LIKE ?) ORDER BY date LIMIT 20`,
     [q, q],
+  );
+  return rows.map(toPersonalEvent);
+}
+
+/**
+ * Tâches ou devoirs de l'agenda : tout ce qui reste à faire (même sans date ou très ancien),
+ * et les éléments terminés seulement à partir de `from` (échéance ou date de fin). Les vieux
+ * éléments terminés, avec ou sans date, ne sont plus relus à chaque modification.
+ * (`due_date` NULL ne passe pas `due_date >= ?` : un terminé sans date compte par sa date de fin.)
+ */
+export async function listWorkItemsSince(db: Db, kind: WorkKind, from: string) {
+  const rows = await db.getAllAsync<WorkItemRow>(
+    `SELECT * FROM ${tableOf(kind)} WHERE ${ALIVE}
+       AND (status <> 'done' OR due_date >= ? OR completed_at >= ?)
+     ORDER BY due_date, due_time`,
+    [from, from],
+  );
+  return rows.map(toWorkItem(kind));
+}
+
+/** Rendez-vous à partir de `from` (agenda : les anciens ne sont pas relus). */
+export async function listPersonalEventsSince(db: Db, from: string) {
+  const rows = await db.getAllAsync<PersonalEventRow>(
+    `SELECT * FROM personal_events WHERE ${ALIVE} AND date >= ? ORDER BY date, start_time`,
+    [from],
   );
   return rows.map(toPersonalEvent);
 }

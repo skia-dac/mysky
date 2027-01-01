@@ -2,17 +2,28 @@ import Constants from 'expo-constants';
 import { router, Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
+import { ConflictBadge } from '@/components/ProfileButton';
 import { SpacesCard } from '@/components/SpacesCard';
+import { useConflictCount } from '@/hooks/useConflictCount';
 import { useProfile } from '@/hooks/useProfile';
 import { useSubjects } from '@/hooks/useSubjects';
 import { fullName, initials, useAuth } from '@/modules/identity';
-import { attachmentUri } from '@/modules/platform';
+import { attachmentUri, FEEDBACK_TABLE, feedbackCounts } from '@/modules/platform';
+import { useLiveQuery } from '@/shared/db';
 import { Image } from 'expo-image';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useSpaces } from '@/shared/SpacesContext';
 import { useTheme } from '@/shared/theme';
 import { colorOf } from '@/modules/academic';
-import { AppText, Card, IconBadge, ListRow, SectionHeader, SubjectDot } from '@/shared/ui';
+import {
+  AppText,
+  Card,
+  IconBadge,
+  ListRow,
+  SectionHeader,
+  SubjectDot,
+  Tappable,
+} from '@/shared/ui';
 
 export default function ProfileScreen() {
   const { t } = useTranslation();
@@ -22,6 +33,9 @@ export default function ProfileScreen() {
   const name = fullName(profile);
   const auth = useAuth();
   const spaces = useSpaces();
+  const feedback = useLiveQuery(feedbackCounts, [FEEDBACK_TABLE], []);
+  // Conflits de synchronisation à régler : signalés sur « Compte et synchronisation ».
+  const conflicts = useConflictCount() ?? 0;
   const details = [profile?.field, profile?.level, profile?.university, profile?.academicYear]
     .filter(Boolean)
     .join(' · ');
@@ -29,11 +43,11 @@ export default function ProfileScreen() {
   return (
     <ScrollView contentContainerStyle={{ padding: spacing.xl, gap: spacing.lg }}>
       <Stack.Screen options={{ title: t('profile.title') }} />
-      <Pressable
+      <Tappable
         accessibilityRole="button"
         accessibilityLabel={t('profile.edit')}
         onPress={() => router.push('/profile/edit')}
-        style={({ pressed }) => ({
+        style={() => ({
           flexDirection: 'row',
           alignItems: 'center',
           gap: spacing.md,
@@ -42,7 +56,6 @@ export default function ProfileScreen() {
           backgroundColor: colors.surface,
           borderWidth: 1,
           borderColor: colors.border,
-          opacity: pressed ? 0.8 : 1,
         })}
       >
         <View
@@ -68,7 +81,7 @@ export default function ProfileScreen() {
             </AppText>
           )}
         </View>
-        <View style={{ flex: 1, gap: 2 }}>
+        <View style={{ flex: 1, gap: spacing.xxs }}>
           <AppText variant="heading">{name || t('profile.noName')}</AppText>
           <AppText variant="caption" color="muted">
             {details || t('profile.completeHint')}
@@ -77,7 +90,7 @@ export default function ProfileScreen() {
         <AppText variant="bodyStrong" color="primary">
           {t('common.edit')}
         </AppText>
-      </Pressable>
+      </Tappable>
       {auth.enabled ? (
         <Card>
           <ListRow
@@ -90,8 +103,14 @@ export default function ProfileScreen() {
                 background={auth.userId ? 'successSoft' : 'primarySoft'}
               />
             }
+            trailing={<ConflictBadge count={conflicts} />}
             onPress={() => router.push('/account')}
           />
+          {conflicts > 0 ? (
+            <AppText variant="caption" color="danger" testID="profile-conflicts">
+              {t('conflicts.badge', { count: conflicts })}
+            </AppText>
+          ) : null}
         </Card>
       ) : null}
       <SectionHeader title={t('spaces.title')} />
@@ -203,6 +222,22 @@ export default function ProfileScreen() {
           leading={<IconBadge icon="settings" />}
           onPress={() => router.push('/settings')}
         />
+      </Card>
+      <Card>
+        <ListRow
+          title={t('feedback.title')}
+          subtitle={t('feedback.profileHint')}
+          leading={<IconBadge icon="message-square" />}
+          onPress={() => router.push('/feedback')}
+        />
+        {(feedback.data?.total ?? 0) > 0 ? (
+          <ListRow
+            title={t('feedback.historyTitle')}
+            subtitle={t('feedback.historyCount', { count: feedback.data?.total ?? 0 })}
+            leading={<IconBadge icon="inbox" />}
+            onPress={() => router.push('/feedback/history')}
+          />
+        ) : null}
       </Card>
 
       <AppText variant="caption" color="muted" style={{ textAlign: 'center' }}>

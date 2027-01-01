@@ -1,7 +1,9 @@
-import { nowIso, write, type Db } from '@/shared/db';
-import { parseInput } from '@/shared/validation';
+import { addDaysIso, toIsoDate, type IsoDate } from '@/shared/dates';
+import { nowIso, write, type Db, type EntityWriter } from '@/shared/db';
+import { enumOr, parseInput } from '@/shared/validation';
 
 import {
+  studyKinds,
   studySessionInputSchema,
   type StudySession,
   type StudySessionInput,
@@ -26,7 +28,7 @@ export const toStudySession = (r: StudySessionRow): StudySession => ({
   startedAt: r.started_at,
   endedAt: r.ended_at,
   plannedMinutes: r.planned_minutes,
-  kind: r.kind as StudySession['kind'],
+  kind: enumOr(studyKinds, r.kind, 'focus'),
 });
 
 /** Démarre une session ; une seule session en cours à la fois (les autres sont clôturées). */
@@ -55,11 +57,13 @@ export const STUDY_HABIT_MIN_MINUTES = 5;
 export async function endStudySession(db: Db, id: string, endedAt = nowIso()): Promise<void> {
   await write(db, async (w) => {
     const row = await w.db.getFirstAsync<StudySessionRow>(
-      'SELECT * FROM study_sessions WHERE id = ?',
+      'SELECT * FROM study_sessions WHERE id = ? AND deleted_at IS NULL',
       [id],
     );
+    // Idempotente : une session déjà terminée garde sa fin (double appel minuteur + bouton).
+    if (!row || row.ended_at !== null) return;
     await w.update('study_sessions', id, { ended_at: endedAt });
-    if (!row || row.kind !== 'focus' || row.ended_at !== null) return;
+    if (row.kind !== 'focus') return;
     const minutes = (new Date(endedAt).getTime() - new Date(row.started_at).getTime()) / 60_000;
     if (minutes >= STUDY_HABIT_MIN_MINUTES) {
       await markStudyHabits(w, endedAt);
@@ -81,12 +85,32 @@ export async function getActiveStudySession(db: Db): Promise<StudySession | null
   return row ? toStudySession(row) : null;
 }
 
-/** Sessions commencées entre deux dates ISO (jours inclus). */
-export async function listStudySessions(db: Db, from: string, to: string): Promise<StudySession[]> {
+/**
+ * Sessions commencées entre deux dates (jours LOCAUX inclus). `started_at` est en UTC : la requête
+ * prend un jour de marge de chaque côté (une session à 00:30 à Douala est la veille en UTC), puis
+ * le tri se fait sur le jour local, comme `studyTotals`.
+ */
+export async function listStudySessions(
+  db: Db,
+  from: IsoDate,
+  to: IsoDate,
+): Promise<StudySession[]> {
   const rows = await db.getAllAsync<StudySessionRow>(
     `SELECT * FROM study_sessions WHERE ${ALIVE} AND started_at >= ? AND started_at < ?
      ORDER BY started_at DESC`,
-    [`${from}T00:00:00`, `${to}T23:59:59.999Z`],
+    [`${addDaysIso(from, -1)}T00:00:00`, `${addDaysIso(to, 2)}T00:00:00`],
   );
-  return rows.map(toStudySession);
+  return rows.map(toStudySession).filter((s) => {
+    const day = toIsoDate(new Date(s.startedAt));
+    return day >= from && day <= to;
+  });
+}
+
+/** Une matière supprimée : ses sessions de révision restent, sans matière. */
+export async function detachStudySessionsFromSubject(w: EntityWriter, subjectId: string) {
+  const rows = await w.db.getAllAsync<{ id: string }>(
+    `SELECT id FROM study_sessions WHERE ${ALIVE} AND subject_id = ?`,
+    [subjectId],
+  );
+  for (const r of rows) await w.update('study_sessions', r.id, { subject_id: null });
 }

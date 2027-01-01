@@ -1,10 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { CourseSeries, Exam, Subject } from '@/modules/academic';
 import type { WorkItem } from '@/modules/productivity';
-import { filterBySpaces, type TodayData } from '@/projections';
+import { capList, filterBySpaces, TODAY_TODO_LIMIT, type TodayData } from '@/projections';
 import { SpacesContext, spacesValue } from '@/shared/SpacesContext';
 import { i18n } from '@/shared/i18n';
 
@@ -90,11 +91,18 @@ const exam: Exam = {
 };
 
 let mockAgenda: TodayData = { series: [series], exams: [exam], work: [late], events: [] };
+// Lecture de l'agenda : prête (par défaut), en cours, ou en échec.
+let mockAgendaQuery: () => { data?: TodayData; loading: boolean; error: unknown } = () => ({
+  data: mockAgenda,
+  loading: false,
+  error: null,
+});
+const mockRetry = jest.fn();
 let mockSubjects: Subject[] = [subject];
 
 jest.mock('@/projections', () => ({
   ...jest.requireActual('@/projections'),
-  useAgendaData: () => ({ data: mockAgenda, loading: false, error: null }),
+  useAgendaData: () => ({ ...mockAgendaQuery(), retry: mockRetry }),
 }));
 jest.mock('@/hooks/useSubjects', () => ({
   useSubjects: () => ({
@@ -108,6 +116,7 @@ jest.mock('@/shared/db', () => ({
   ...jest.requireActual('@/shared/db'),
   useDb: () => ({}),
   useLiveQuery: () => ({ data: undefined, loading: true, error: null }),
+  useSharedLiveQuery: () => ({ data: undefined, loading: true, error: null }),
 }));
 jest.mock('@/hooks/useWeekStart', () => ({ useWeekStart: () => 1 }));
 jest.mock('@/hooks/useProfile', () => ({
@@ -127,18 +136,34 @@ describe('écran Aujourd’hui', () => {
     expect(screen.getAllByText('Marketing stratégique').length).toBeGreaterThan(0);
     expect(screen.getByText('Étude de cas Marketing')).toBeTruthy();
     expect(screen.getByText('En retard')).toBeTruthy();
-    expect(screen.getByText('1 en retard')).toBeTruthy();
     expect(screen.getByText('19 j')).toBeTruthy();
+    // La liste « À faire » est affichée : pas de tuile « À faire » qui la répète.
+    expect(screen.queryByText('1 en retard')).toBeNull();
+    expect(screen.getByText('TERMINÉES')).toBeTruthy();
   });
 
   it('état vide : aucune matière, aucun cours', async () => {
     mockAgenda = { series: [], exams: [], work: [], events: [] };
     mockSubjects = [];
     await render(<TodayScreen />);
+    // Premier lancement : un seul bloc d'accueil, pas quatre états vides empilés.
     expect(screen.getByText('Ajoute ta première matière pour commencer.')).toBeTruthy();
+    expect(screen.getByText('Ajouter une matière')).toBeTruthy();
+    expect(screen.getByText('Nouvelle tâche')).toBeTruthy();
     expect(screen.getByText('Rien d’autre de prévu à une heure précise aujourd’hui.')).toBeTruthy();
-    expect(screen.getByText('Rien à faire pour le moment.')).toBeTruthy();
+    expect(screen.queryByText('Rien à faire pour le moment.')).toBeNull();
+    expect(screen.queryByText('Aucun examen programmé.')).toBeNull();
+    // Le coup d'œil reste là.
     expect(screen.getByText('Aucun examen prévu')).toBeTruthy();
+  });
+
+  it('dès la première matière, les sections reviennent avec leur état vide', async () => {
+    mockAgenda = { series: [], exams: [], work: [], events: [] };
+    mockSubjects = [subject];
+    await render(<TodayScreen />);
+    expect(screen.queryByText('Ajoute ta première matière pour commencer.')).toBeNull();
+    expect(screen.getByText('Rien à faire pour le moment.')).toBeTruthy();
+    mockSubjects = [];
   });
 
   it('en anglais', async () => {
@@ -152,7 +177,9 @@ describe('écran Aujourd’hui', () => {
     await fireEvent.press(screen.getByLabelText('Ajouter'));
     expect(screen.getByText('Dépense')).toBeTruthy();
     expect(screen.getByText('Entrée d’argent')).toBeTruthy();
-    expect(screen.getByText('Note de cours')).toBeTruthy();
+    // Sans prochain cours (agenda vide du test précédent), la note n'est pas « de cours ».
+    expect(screen.getByText('Note')).toBeTruthy();
+    expect(screen.getByText('Autre (examen, cours…)')).toBeTruthy();
     await fireEvent.press(screen.getAllByLabelText('Fermer')[0]!);
     expect(screen.queryByText('Dépense')).toBeNull();
   });
@@ -184,5 +211,71 @@ describe('écran Aujourd’hui', () => {
     await fireEvent.press(screen.getByLabelText('Ajouter'));
     expect(screen.queryByText('Dépense')).toBeNull();
     expect(screen.getByText('Rendez-vous')).toBeTruthy();
+  });
+
+  it('chargement : des lignes fantômes, pas une liste vide', async () => {
+    mockAgendaQuery = () => ({ data: undefined, loading: true, error: null });
+    await render(<TodayScreen />);
+    expect(screen.getByLabelText('Chargement…')).toBeTruthy();
+    expect(screen.queryByText('Rien à faire pour le moment.')).toBeNull();
+  });
+
+  it('échec de lecture : un vrai message et « Réessayer »', async () => {
+    mockAgendaQuery = () => ({ data: undefined, loading: false, error: new Error('disk') });
+    await render(<TodayScreen />);
+    expect(screen.getByText('Impossible d’afficher cette liste')).toBeTruthy();
+    expect(screen.queryByText('Rien à faire pour le moment.')).toBeNull();
+    await fireEvent.press(screen.getByText('Réessayer'));
+    expect(mockRetry).toHaveBeenCalled();
+  });
+
+  it('Pro sans rien encore : une première action guidée', async () => {
+    mockAgendaQuery = () => ({
+      data: { series: [], exams: [], work: [], events: [] },
+      loading: false,
+      error: null,
+    });
+    await render(
+      <SpacesContext.Provider value={spacesValue(['work'])}>
+        <TodayScreen />
+      </SpacesContext.Provider>,
+    );
+    expect(screen.getByText('Commence ta semaine de travail')).toBeTruthy();
+    expect(screen.getByText('Nouvelle tâche')).toBeTruthy();
+    expect(screen.getByText('Nouveau rendez-vous')).toBeTruthy();
+  });
+
+  it('Perso seul sans rien encore : tâche ou habitude', async () => {
+    await render(
+      <SpacesContext.Provider value={spacesValue(['personal'])}>
+        <TodayScreen />
+      </SpacesContext.Provider>,
+    );
+    expect(screen.getByText('Organise ta vie perso')).toBeTruthy();
+    expect(screen.getByText('Nouvelle habitude')).toBeTruthy();
+  });
+
+  it('« À faire » est plafonné : les premiers, puis « Voir tout (N) » vers le Carnet', async () => {
+    expect(capList([1, 2, 3], 2)).toEqual({ shown: [1, 2], total: 3 });
+    expect(capList([1], 6)).toEqual({ shown: [1], total: 1 });
+    const many = Array.from({ length: TODAY_TODO_LIMIT + 3 }, (_, i) => ({
+      ...late,
+      id: `w${i}`,
+      title: `Retard ${i + 1}`,
+    }));
+    mockAgenda = { series: [series], exams: [exam], work: many, events: [] };
+    mockAgendaQuery = () => ({ data: mockAgenda, loading: false, error: null });
+    mockSubjects = [subject];
+    const navigate = jest.spyOn(router, 'navigate').mockImplementation(() => {});
+    await render(<TodayScreen />);
+    expect(screen.getAllByText(/^Retard \d+$/)).toHaveLength(TODAY_TODO_LIMIT);
+    expect(screen.queryByText(`Retard ${TODAY_TODO_LIMIT + 1}`)).toBeNull();
+    await fireEvent.press(
+      screen.getByRole('button', {
+        name: i18n.t('today.todoSeeAll', { count: TODAY_TODO_LIMIT + 3 }),
+      }),
+    );
+    expect(navigate).toHaveBeenCalledWith('/(tabs)/tasks?view=todo');
+    navigate.mockRestore();
   });
 });

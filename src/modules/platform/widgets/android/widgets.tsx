@@ -1,4 +1,4 @@
-import { FlexWidget, TextWidget } from 'react-native-android-widget';
+import { FlexWidget, TextWidget } from './widgetNative';
 
 import type { WidgetData, WidgetTheme } from '@/projections';
 
@@ -376,7 +376,6 @@ export function QuickAddWidget({ data, theme }: Props) {
   const buttons = [
     { label: data.labels.quickNote, icon: '✎', url: data.links.note },
     { label: data.labels.quickTask, icon: '✓', url: data.links.task },
-    { label: data.labels.quickAssignment, icon: '▤', url: data.links.assignment },
   ];
   return (
     <FlexWidget
@@ -424,7 +423,7 @@ export function GradesWidget({ data, theme }: Props) {
       />
       <TextWidget text={g.overall ? `${g.overall}/20` : '—'} style={{ fontSize: 32, fontWeight: 'bold', color: theme.text }} />
       <TextWidget
-        text={g.last ? `${data.labels.lastGrade} : ${g.last.value}/20 · ${g.last.title}` : data.labels.noGrade}
+        text={g.last ? g.last.line : data.labels.noGrade}
         maxLines={1}
         truncate="END"
         style={{ fontSize: 12, color: theme.muted }}

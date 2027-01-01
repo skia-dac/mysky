@@ -2,6 +2,7 @@ import { router, Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HabitDaySheet } from '@/components/HabitDaySheet';
 import { HabitIcon } from '@/components/HabitIcon';
@@ -32,6 +33,7 @@ import {
   Chip,
   EmptyState,
   Fab,
+  FAB_CLEARANCE,
   ListRow,
   LoadingScreen,
   SectionHeader,
@@ -46,6 +48,7 @@ export default function HabitsScreen() {
   const labels = useLabels();
   const db = useDb();
   const { spacing } = useTheme();
+  const insets = useSafeAreaInsets();
   const weekStart = useWeekStart();
   const { habits, logs, loading, today } = useHabits();
   const [sheet, setSheet] = useState<Habit | null>(null);
@@ -77,7 +80,11 @@ export default function HabitsScreen() {
     <View style={{ flex: 1 }}>
       <Stack.Screen options={{ title: t('habits.title') }} />
       <ScrollView
-        contentContainerStyle={{ padding: spacing.xl, gap: spacing.lg, paddingBottom: 120 }}
+        contentContainerStyle={{
+          padding: spacing.xl,
+          gap: spacing.lg,
+          paddingBottom: FAB_CLEARANCE + insets.bottom,
+        }}
       >
         {habits.length === 0 ? (
           <EmptyState icon="target" title={t('habits.empty')} message={t('habits.emptyHint')} />
@@ -108,6 +115,7 @@ export default function HabitsScreen() {
             <ProgressHeatmap habits={habits} logs={logs} today={today} />
             <SectionHeader title={t('habits.review')} />
             <Segmented
+              accessibilityLabel={t('habits.review')}
               value={week}
               onChange={setWeek}
               options={[
@@ -129,7 +137,7 @@ export default function HabitsScreen() {
                 {review.map((r) => {
                   const h = habits.find((x) => x.id === r.habitId);
                   return (
-                    <View key={r.habitId} style={{ gap: 4, paddingVertical: spacing.xs }}>
+                    <View key={r.habitId} style={{ gap: spacing.xs, paddingVertical: spacing.xs }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
                         {h ? <HabitIcon icon={h.icon} colorId={h.colorId} size={28} /> : null}
                         <AppText variant="bodyStrong" style={{ flex: 1 }} numberOfLines={1}>
@@ -227,14 +235,13 @@ export default function HabitsScreen() {
         ) : null}
       </ScrollView>
       <Fab accessibilityLabel={t('habits.new')} onPress={() => router.push('/habits/form')} />
-      {sheet ? (
-        <HabitDaySheet
-          habit={sheet}
-          date={today}
-          log={logOn(logs, sheet.id, today)}
-          onClose={() => setSheet(null)}
-        />
-      ) : null}
+      <HabitDaySheet
+        visible={sheet !== null}
+        habit={sheet}
+        date={today}
+        log={sheet ? logOn(logs, sheet.id, today) : undefined}
+        onClose={() => setSheet(null)}
+      />
     </View>
   );
 }

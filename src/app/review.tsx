@@ -1,4 +1,6 @@
 import { router, Stack } from 'expo-router';
+
+import { goBack } from '@/components/navigation';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
@@ -9,15 +11,16 @@ import { HabitRow } from '@/components/HabitRow';
 import { ReviewMoney } from '@/components/money/ReviewMoney';
 import { MoodPicker } from '@/components/MoodPicker';
 import { usePostpone } from '@/components/PostponeSheet';
+import { useWorkActions } from '@/hooks/useWorkActions';
 import { useLabels } from '@/hooks/useLabels';
 import { useSubjects } from '@/hooks/useSubjects';
 import { useWeekStart } from '@/hooks/useWeekStart';
 import {
   isScheduledOn,
   logOn,
-  rescheduleWorkItem,
+  rescheduleWorkItems,
+  restoreWorkDates,
   setRevisionStatus,
-  setWorkStatus,
   type Habit,
   type WorkItem,
 } from '@/modules/productivity';
@@ -38,7 +41,9 @@ import {
   LoadingScreen,
   SectionHeader,
   showError,
+  showUndoToast,
   TextButton,
+  confirmAction,
 } from '@/shared/ui';
 
 /** Bilan du soir : en une minute, on clôt la journée et on prépare demain. */
@@ -53,6 +58,7 @@ export default function EveningReviewScreen() {
   const { byId } = useSubjects();
   const weekStart = useWeekStart();
   const postpone = usePostpone();
+  const actions = useWorkActions();
   const [habitSheet, setHabitSheet] = useState<Habit | null>(null);
   const review = useMemo(
     () => (agenda.data ? buildEveningReview(agenda.data, now) : null),
@@ -83,23 +89,40 @@ export default function EveningReviewScreen() {
         <Checkbox
           checked={false}
           accessibilityLabel={w.title}
-          onToggle={() => setWorkStatus(db, w.kind, w.id, 'done').catch(fail)}
+          onToggle={() => void actions.setDone(w, true)}
         />
       }
       trailing={
         <TextButton
           label={t('postpone.tomorrow')}
-          onPress={() => rescheduleWorkItem(db, w.kind, w.id, review.tomorrow).catch(fail)}
+          onPress={() => void actions.postpone(w, review.tomorrow)}
         />
       }
       onPress={() => postpone.open(w)}
     />
   );
 
-  const postponeAll = () =>
-    Promise.all(
-      review.remaining.map((w) => rescheduleWorkItem(db, w.kind, w.id, review.tomorrow)),
-    ).catch(fail);
+  const postponeAll = async () => {
+    const count = review.remaining.length;
+    const ok = await confirmAction(
+      t('review.postponeAllTitle'),
+      t('review.postponeAllMessage', { count }),
+      t('review.postponeAllConfirm'),
+    );
+    if (!ok) return;
+    try {
+      const previous = await rescheduleWorkItems(db, review.remaining, review.tomorrow);
+      showUndoToast(
+        {
+          title: t('review.postponeAllDone'),
+          detail: t('review.postponeAllDoneDetail', { count }),
+        },
+        () => restoreWorkDates(db, previous),
+      );
+    } catch (e) {
+      fail(e);
+    }
+  };
 
   return (
     <ScrollView contentContainerStyle={{ padding: spacing.xl, gap: spacing.lg }}>
@@ -213,16 +236,15 @@ export default function EveningReviewScreen() {
           {t('review.plannedTime', { time: labels.duration(next.plannedMinutes) })}
         </AppText>
       ) : null}
-      <Button label={t('review.done')} onPress={() => router.back()} />
+      <Button label={t('review.done')} onPress={() => goBack()} />
       {postpone.sheet}
-      {habitSheet ? (
-        <HabitDaySheet
-          habit={habitSheet}
-          date={review.today}
-          log={logOn(habitLogs, habitSheet.id, review.today)}
-          onClose={() => setHabitSheet(null)}
-        />
-      ) : null}
+      <HabitDaySheet
+        visible={habitSheet !== null}
+        habit={habitSheet}
+        date={review.today}
+        log={habitSheet ? logOn(habitLogs, habitSheet.id, review.today) : undefined}
+        onClose={() => setHabitSheet(null)}
+      />
     </ScrollView>
   );
 }

@@ -27,10 +27,11 @@ La CI GitHub (`.github/workflows/ci.yml`) relance tout à chaque push et pull re
 ## 3. Données de l'utilisateur
 
 - **Serveur** : chaque table a la sécurité par ligne (RLS) activée, avec la règle `user_id = auth.uid()`. Aucune table sans RLS. Le schéma est généré depuis celui du téléphone et vérifié sur un vrai Postgres (`npm run test:server`) : un utilisateur ne peut ni lire ni modifier les lignes d'un autre.
-- **Écritures serveur** : uniquement par la fonction `mysky_push` (liste blanche des tables, droits de l'utilisateur appelant, versions pour détecter les conflits, identifiant de modification pour ne jamais appliquer deux fois la même).
-- **Fichiers** : bucket privé `mysky-files`, chaque utilisateur limité à son dossier `<id>/`.
+- **Règle serveur (26 septembre 2026)** : les écritures passent **uniquement** par la fonction `mysky_push` (`security definer`) ; le rôle `authenticated` n'a que `grant select` sur les tables (plus d'`insert`, `update` ni `delete` directs), la lecture reste filtrée par RLS. Après une mise à jour du dépôt, rejouer `supabase/migrations/20260924000000_mysky.sql` sur le projet.
+- **Écritures serveur** : uniquement par la fonction `mysky_push` (liste blanche des tables, versions pour détecter les conflits, identifiant de modification pour ne jamais appliquer deux fois la même, purgé après 30 jours). Les utilisateurs n'ont que le droit de lecture sur les tables : la fonction est `security definer` et limite chaque lecture et écriture à `user_id = auth.uid()`. Une modification invalide est rejetée seule (`rejected`) sans bloquer les autres ; le téléphone la garde dans l'écran « Conflits de synchronisation », où l'utilisateur restaure sa version ou l'ignore.
+- **Fichiers** : bucket privé `mysky-files` (25 Mo max par fichier), chaque utilisateur limité à son dossier `<id>/`.
 - **Suppression du compte** : fonction serveur `delete-account` (clé service_role côté serveur uniquement) : fichiers puis compte, les lignes partent en cascade.
-- **Téléphone** : la session de connexion est stockée avec `expo-secure-store` (trousseau iOS / keystore Android, accessible après le premier déverrouillage, jamais copiée sur un autre appareil), découpée en morceaux, jamais en clair.
+- **Téléphone** : la session de connexion est stockée avec `expo-secure-store` (trousseau iOS / keystore Android, accessible après le premier déverrouillage, jamais copiée sur un autre appareil), découpée en morceaux, jamais en clair. Les morceaux d'une nouvelle session sont écrits avant le compteur (`.n`), écrit en dernier : une écriture interrompue garde l'ancienne session.
 - **Mots de passe** : 8 caractères minimum avec une lettre et un chiffre ; gérés par Supabase Auth, jamais stockés par l'app.
 - La sauvegarde automatique Android est désactivée (`allowBackup: false`) pour que la base locale ne soit pas copiée hors du téléphone.
 - **Requêtes SQL** : toujours avec des paramètres (`db.runAsync('… WHERE id = ?', [id])`), jamais en collant du texte (risque d'injection SQL).
@@ -69,8 +70,10 @@ La CI GitHub (`.github/workflows/ci.yml`) relance tout à chaque push et pull re
 
 - **Sauvegarde automatique** : une fois par jour (à l'ouverture ou au retour de l'app), toute la base est copiée en JSON dans `Paths.document/backups/` (dossier privé de l'app, non partagé, non inclus dans la sauvegarde Android désactivée). Les 7 dernières sont gardées. Les fichiers des pièces jointes ne sont **pas** inclus (trop volumineux) : seule leur fiche l'est.
 - **Restauration** : le fichier est vérifié (format, version) avant tout ; une sauvegarde d'une version plus récente de l'app est refusée. La restauration remplace tout dans **une seule transaction** : en cas d'erreur, rien ne change. L'utilisateur confirme avant.
-- **Partage** : l'utilisateur peut envoyer une sauvegarde (Fichiers, mail, AirDrop) ; le fichier contient toutes ses données en clair, l'app le dit avant de partager.
-- **Supprimer toutes mes données** : double confirmation, puis base vidée (réglages compris), pièces jointes et sauvegardes effacées, rappels annulés ; l'app repart au premier lancement. Avec les comptes (phase 2), la même action supprimera aussi les données du serveur.
+- **Restauration et synchronisation** : les curseurs de réception (`sync_cursor:*`) ne sont **pas** restaurés ; la synchronisation suivante relit tout le compte (même version ignorée, modification locale en attente gardée). Une sauvegarde partielle ou ancienne ne peut donc pas laisser des lignes du compte jamais redemandées.
+- **Partage d'un fichier** : retiré de l'écran le 8 novembre 2026 (décision produit : la sauvegarde, c'est le compte). Seules les copies du téléphone se restaurent. Le code (`shareBackup`, `pickBackupFile`, `readBackup`) reste, testé ; s'il revient, le fichier contient toutes les données en clair et l'app doit le dire avant de partager.
+- **Sauvegarde sur le compte** : avec un compte, la synchronisation (§3) est la sauvegarde ; « Sauvegarder maintenant » (Réglages › Mes données) la lance tout de suite, et n'envoie jamais les données d'un autre compte présentes sur le téléphone. Sans compte, l'app dit que les données ne sont que sur ce téléphone ; la carte « Crée un compte » d'Aujourd'hui est locale (aucune notification, aucun envoi).
+- **Supprimer toutes mes données** : double confirmation, puis base vidée (réglages compris), pièces jointes et sauvegardes effacées, rappels annulés ; l'app repart au premier lancement. Avec un compte connecté, les modifications en attente sont d'abord envoyées ; s'il en reste, l'utilisateur choisit de réessayer ou de les perdre. Puis il est déconnecté : le compte et ses données restent sur le serveur (pour les supprimer : « Supprimer mon compte »).
 
 ## 4f. Verrouillage, export et partage
 
@@ -110,18 +113,38 @@ La CI GitHub (`.github/workflows/ci.yml`) relance tout à chaque push et pull re
 - Les widgets et l'écran verrouillé peuvent montrer des montants : option « Masquer les montants dans les widgets » (•••). Les notifications montrent le nom de la charge et son montant, jamais les notes.
 - Supprimer une opération, une charge, un objectif, un prêt ou une catégorie demande confirmation ; supprimer une catégorie range ses opérations dans « Autre » ; supprimer une charge garde les paiements déjà notés.
 
+## 4l. Retours des utilisateurs (« Donner mon avis »)
+
+- **Téléphone** : table locale `feedback` (migration 17), **hors synchronisation** (ni `SYNCED_TABLES`, ni outbox) et **hors sauvegarde** (`LOCAL_ONLY_TABLES`, un retour n'est pas une donnée à restaurer ailleurs) ; vidée par « Supprimer toutes mes données ». Capture copiée dans `attachments/feedback/` (jamais envoyée par la synchronisation des fichiers), effacée une fois le retour envoyé ou supprimé.
+- **Contenu envoyé** : type, partie, message, « bloquant », e-mail de contact **seulement s'il est saisi**, version de l'app, système, langue, et depuis l'`ErrorBoundary` le **nom** de l'erreur (`TypeError`), jamais son message ni une donnée. `device_ref` = identifiant aléatoire créé une fois dans `app_settings`, jamais un identifiant matériel.
+- **Serveur** : `public.feedback` avec RLS activée **sans aucune policy** et tous les droits retirés à `anon` / `authenticated` : personne ne lit depuis l'app. Écriture seule par `mysky_submit_feedback` (`security definer`, `search_path = public`) qui revalide chaque champ, pose `user_id = auth.uid()` (null sans compte, jamais fourni par le téléphone), refuse au-delà de **5 retours par heure** par compte (ou par `device_ref` sans compte) et ignore un id déjà reçu (renvoi après coupure). Limite connue : sans compte, un `device_ref` peut être changé ; la fonction reste bornée (taille des champs) et ne donne accès à rien.
+- **Captures** : bucket privé `mysky-feedback` (5 Mo, images seulement), dépôt par un compte connecté dans son dossier `<uid>/` uniquement, **aucune lecture**. Sans compte, la capture n'est pas envoyée (dit à l'écran).
+- **Suppression du compte** : la ligne serveur reste, `user_id` passe à null (`on delete set null`) ; conservation jusqu'à traitement, 12 mois au plus (politique de confidentialité, section « Donner mon avis »).
+- **Sans serveur configuré** : repli `mailto:` vers l'adresse de contact publique ; rien n'est envoyé sans l'action de l'utilisateur dans sa messagerie.
+- **Erreurs** : codes courts gardés localement (`network`, `rate_limited`…), messages traduits à l'écran, jamais de message technique.
+
 ## 5. Erreurs
 
 - L'utilisateur ne voit jamais un message technique (« Error 500 »). `userMessageKey()` transforme toute erreur en message clair et traduit.
-- Si un écran plante, l'`ErrorBoundary` de `src/app/_layout.tsx` affiche un message et un bouton « Réessayer ».
+- Si un écran plante, l'`ErrorBoundary` de `src/app/_layout.tsx` affiche un message, un bouton « Réessayer » et « Signaler ce problème » (§4l).
 
 ## 6. Alertes de sécurité connues et acceptées
 
-`npm audit` signale 14 alertes de niveau **modéré** (aucune élevée ou critique) au 23 septembre 2026 :
+Au 7 novembre 2026 (Expo SDK 57.0.32, après `npx expo install --fix` et `npm audit fix` sans `--force`), `npm audit --omit=dev` ne signale plus que des alertes faibles et modérées, **plus une seule chaîne de niveau élevé** acceptée temporairement :
 
 | Paquet | Pourquoi c'est accepté |
 |---|---|
-| `uuid@7` (via `xcode`, `@expo/config-plugins`…) | Utilisé uniquement par les outils de **construction** de l'app, pas dans l'app installée. La faille concerne un usage (`buf` fourni à v3/v5/v6) que ces outils ne font pas. |
-| `decode-uri-component@0.2` (via `expo-router` → `query-string`) | Risque de lenteur sur un lien mal formé. La correction (`0.5`) n'est pas compatible avec `query-string@7`. À revoir à chaque mise à jour d'Expo. |
+| `decode-uri-component@0.2` (via `expo-router@57` → `query-string@7`) — advisories **GHSA-vcc3-ghjq-m6fr** et **GHSA-qr28-fpjm-wq7f** (élevé) | Risque de lenteur (déni de service) sur un lien profond mal formé, sur le seul téléphone qui l'ouvre ; aucune donnée exposée. La version corrigée (`0.5.1`) est un module ESM que `query-string@7` charge avec `require` : un `overrides` a été essayé et casse Node et Jest (`decodeComponent is not a function`, `Unexpected token 'export'`). La correction arrive avec `expo-router` 58. |
+| `glob`, `minimatch` (via `@expo/fingerprint`, outils Expo) ; `deepmerge` (via Jest) | Modérés ou faibles, utilisés uniquement par les outils de construction ou de test, pas dans l'app installée. |
+
+`npm run audit:prod` lance `scripts/audit-prod.mjs` : il lit `npm audit --omit=dev --json`, ignore **uniquement** les deux advisories ci-dessus et les alertes qui n'existent qu'à cause d'elles (`query-string`, `expo-router`), et **échoue sur toute autre faille élevée ou critique**. La CI reste donc bloquante au niveau élevé.
+
+**À retirer au passage au SDK 58** : supprimer les deux identifiants de `IGNORED` dans `scripts/audit-prod.mjs` (ou revenir à `npm audit --omit=dev --audit-level=high`) et mettre à jour ce tableau.
 
 `npm audit fix --force` n'est **pas** une solution : il installerait des versions d'Expo incompatibles. On met à jour avec `npx expo install --fix` à chaque nouveau SDK.
+
+## 7. Permissions du téléphone
+
+- Appareil photo et photos : pièces jointes, photo de profil et photos de progression, demandées au moment de l'usage.
+- **Micro retiré** : `expo-image-picker` est configuré avec `microphonePermission: false` (`app.json`) ; l'app n'enregistre jamais de son.
+- Notifications locales, biométrie (verrouillage facultatif). Aucune localisation, aucun contact, aucun SMS.
