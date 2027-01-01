@@ -279,7 +279,7 @@
     "delete": "Supprimer la matière",
     "deleteTitle": "Supprimer « {{name}} » ?",
     "deleteNothing": "Cette matière n’a aucun contenu lié.",
-    "deleteUsage": "Elle contient : {{courses}} cours, {{exams}} examen(s), {{notes}} note(s) et {{tasks}} tâche(s).\n\nSes cours et ses examens seront supprimés. Que faire de ses notes et de ses tâches ?",
+    "deleteUsage": "Elle contient : {{courses}} cours, {{exams}} examen(s), {{notes}} note(s), {{tasks}} tâche(s) et {{revisions}} séance(s) de révision.\n\nSes cours et ses examens seront supprimés. Que faire du reste ?",
     "keepWork": "Les garder (sans matière)",
     "deleteAll": "Tout supprimer",
     "courses": "Cours",
@@ -413,7 +413,8 @@
     "detailTitle": "Cours",
     "every": "Chaque {{weekday}}",
     "editSeriesHint": "La modification s’applique à toutes les séances de ce cours.",
-    "notesTitle": "Notes de ce cours"
+    "notesTitle": "Notes de ce cours",
+    "allInHolidays": "Attention : toutes les séances tombent pendant des vacances où les cours sont suspendus. Elles ne seront pas affichées."
   },
   "work": {
     "reminderPast": "Rappel (passé)",
@@ -475,7 +476,12 @@
     "detailTitle": "Examen",
     "when": "Date et heure",
     "durationLabel": "Durée",
-    "timetable": "Session d’examens"
+    "timetable": "Session d’examens",
+    "lateRevisionsTitle": "Supprimer les révisions en trop ?",
+    "lateRevisionsMessage_one": "{{count}} séance de révision prévue tombe maintenant le jour de l’examen ou après.",
+    "lateRevisionsMessage_other": "{{count}} séances de révision prévues tombent maintenant le jour de l’examen ou après.",
+    "lateRevisionsDelete": "Les supprimer",
+    "lateRevisionsKeep": "Les garder"
   },
   "events": {
     "new": "Nouveau rendez-vous",
@@ -664,7 +670,9 @@
       "deniedHint": "Seuls les réglages du téléphone peuvent les réactiver.",
       "undetermined": "Notifications pas encore autorisées : tes rappels ne sonneront pas",
       "openSettings": "Ouvrir les réglages",
-      "updatedAt": "Mis à jour le {{date}}"
+      "updatedAt": "Mis à jour le {{date}}",
+      "exactHint": "Tes rappels arrivent en retard ? Autorise MySky dans « Alarmes et rappels » du téléphone.",
+      "exactOpen": "Ouvrir « Alarmes et rappels »"
     }
   },
   "reminder": {
@@ -869,9 +877,9 @@
   "focus": {
     "title": "Mode focus",
     "duringCourses": "Silence pendant les cours",
-    "duringCoursesHint": "Aucun rappel pendant une séance (sauf « Fin de cours »)",
+    "duringCoursesHint": "Les rappels attendent la fin de la séance (ou 5 min avant ce qui commence plus tôt)",
     "duringStudy": "Silence pendant une session de révision",
-    "duringStudyHint": "Aucun rappel tant que le minuteur tourne"
+    "duringStudyHint": "Les rappels attendent la fin du minuteur (ou 5 min avant ce qui commence plus tôt)"
   },
   "lock": {
     "section": "Confidentialité",
@@ -887,8 +895,6 @@
     "nextCourse": "Prochain cours",
     "noCourse": "Pas de cours aujourd’hui",
     "ongoing": "En cours",
-    "inMinutes": "dans {{count}} min",
-    "inHours": "dans {{hours}} h {{minutes}}",
     "today": "Aujourd’hui",
     "tasks": "À faire",
     "noTask": "Rien à faire, profite !",
@@ -932,7 +938,8 @@
     "progress": "Progression",
     "progressAll": "Mes habitudes",
     "progressSummary": "{{count}} j réussis ce mois",
-    "lastGradeLine": "Dernière : {{value}}/20 · {{title}}"
+    "lastGradeLine": "Dernière : {{value}}/20 · {{title}}",
+    "startsAt": "Commence à {{time}}"
   },
   "habits": {
     "title": "Mes habitudes",
@@ -1925,8 +1932,8 @@
     "copyDone_one": "{{count}} rendez-vous copié",
     "copyDone_other": "{{count}} rendez-vous copiés",
     "copyNothing": "Rien à copier",
-    "slotMoveTitle": "Créneau fixe",
-    "slotMoveMessage": "Il revient chaque semaine : change ses heures dans « Mon planning ».",
+    "slotMoveTitle": "Fin d’une séance de nuit",
+    "slotMoveMessage": "Déplace plutôt son début, la veille : la fin suivra.",
     "addMenu": "Ajouter au planning",
     "slotOption": "Créneau fixe",
     "slotOptionHint": "Revient chaque semaine (ou semaine A / B)",
@@ -1935,7 +1942,14 @@
     "copyNothingDetail": "La semaine dernière n’a pas de nouveau rendez-vous.",
     "copyDoneDetail": "Depuis la semaine dernière",
     "copyConfirmTitle": "Copier la semaine dernière ?",
-    "copyConfirmButton": "Copier"
+    "copyConfirmButton": "Copier",
+    "moveDayTitle": "Déplacer cette séance ?",
+    "oneDayTitle": "Un seul jour",
+    "oneDayHint": "Les autres semaines ne changent pas. Pour déplacer un jour, glisse la séance dans le calendrier (vue semaine).",
+    "cancelDay": "Annuler ce jour seulement",
+    "restoreDay": "Remettre comme d’habitude",
+    "dayCancelled": "{{date}} : annulé",
+    "dayMoved": "{{date}} : déplacé au {{to}} à {{time}}"
   },
   "bodyProgress": {
     "title": "Ma progression physique",

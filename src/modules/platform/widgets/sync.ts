@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import type { WidgetData, WidgetTimelineEntry } from '@/projections';
 import { logger } from '@/shared/logger';
 
-import { requestWidgetUpdate } from './android/widgetNative';
+import { installedWidgets, requestWidgetUpdate } from './android/widgetNative';
 import { ANDROID_WIDGETS, renderAndroidWidget } from './android/widgets';
 import { readWidgetConfig, writeWidgetSnapshot } from './snapshot';
 
@@ -79,8 +79,9 @@ export async function syncWidgets(timeline: WidgetTimelineEntry[]): Promise<void
     } else if (Platform.OS === 'android') {
       writeWidgetSnapshot(timeline);
       const config = readWidgetConfig();
+      const names = await installedWidgets(ANDROID_WIDGETS);
       await Promise.all(
-        ANDROID_WIDGETS.map((name) =>
+        names.map((name) =>
           requestWidgetUpdate({
             widgetName: name,
             renderWidget: (info) =>
@@ -96,6 +97,14 @@ export async function syncWidgets(timeline: WidgetTimelineEntry[]): Promise<void
     logger.warn('Widgets non mis à jour', { where: 'syncWidgets' });
     logger.error(e, { where: 'syncWidgets' });
   }
+}
+
+/**
+ * Aucun widget posé (Android) : inutile de tout recalculer à chaque changement. Sur iPhone, on ne
+ * peut pas le savoir.
+ */
+export async function anyWidgetInstalled(): Promise<boolean> {
+  return Platform.OS !== 'android' || (await installedWidgets(ANDROID_WIDGETS)).length > 0;
 }
 
 /** Pour l'affichage dans les réglages : les widgets sont-ils disponibles dans ce build ? */

@@ -74,9 +74,66 @@ export const habitInputSchema = z
 export type HabitInput = z.input<typeof habitInputSchema>;
 export type Habit = z.output<typeof habitInputSchema> & {
   id: string;
-  position: number; /** Jour (local) de création : rien n'est attendu avant. */
+  position: number;
+  /** Jour (local) de création : rien n'est attendu avant. */
   createdOn?: IsoDate;
+  /** Anciennes règles, de la plus ancienne à la plus récente : le passé se juge avec elles. */
+  history?: readonly PastRules[];
 };
+
+/** Ce qui décide si un jour est prévu et réussi. */
+export type HabitRules = Pick<Habit, 'frequency' | 'weekdays' | 'timesPerWeek' | 'target'>;
+/** Règles en vigueur jusqu'au jour `until` inclus. */
+export type PastRules = HabitRules & { until: IsoDate };
+
+const pastRulesSchema = z.array(
+  z.object({
+    until: isoDateSchema,
+    frequency: z.enum(habitFrequencies),
+    weekdays: z.array(z.number()),
+    timesPerWeek: z.number(),
+    target: z.number(),
+  }),
+);
+
+export function parseHistory(json: string | null | undefined): PastRules[] {
+  if (!json) return [];
+  try {
+    return pastRulesSchema.parse(JSON.parse(json));
+  } catch {
+    return [];
+  }
+}
+
+type WithHistory = { history?: readonly PastRules[] };
+
+/** L'habitude avec les règles qui valaient ce jour-là. */
+export function rulesOn<T extends WithHistory>(habit: T, day: IsoDate): T {
+  const past = habit.history?.find((r) => day <= r.until);
+  if (!past) return habit;
+  const { frequency, weekdays, timesPerWeek, target } = past;
+  return { ...habit, frequency, weekdays, timesPerWeek, target };
+}
+
+/**
+ * Règles changées aujourd'hui : les anciennes sont gardées jusqu'à hier. Plusieurs changements le
+ * même jour n'en gardent qu'une trace ; une habitude créée aujourd'hui n'a pas de passé.
+ */
+export function historyAfterChange(before: Habit, next: HabitRules, today: IsoDate): PastRules[] {
+  const history = [...(before.history ?? [])];
+  const key = (r: HabitRules) =>
+    JSON.stringify([
+      r.frequency,
+      r.target,
+      r.frequency === 'weekdays' ? [...r.weekdays].sort() : [],
+      r.frequency === 'weekly' ? r.timesPerWeek : 1,
+    ]);
+  const until = addDaysIso(today, -1);
+  if (key(before) === key(next)) return history;
+  if (history.at(-1)?.until === until || (before.createdOn ?? '') >= today) return history;
+  const { frequency, weekdays, timesPerWeek, target } = before;
+  return [...history, { until, frequency, weekdays: [...weekdays], timesPerWeek, target }];
+}
 
 export type HabitLog = {
   id: string;
@@ -184,8 +241,12 @@ export const habitSuggestions: readonly (HabitInput & { key: string })[] = [
 ];
 
 /** L'habitude est-elle prévue ce jour-là ? (N fois / semaine : prévue tous les jours tant que l'objectif n'est pas atteint.) */
-export function isScheduledOn(habit: Pick<Habit, 'frequency' | 'weekdays'>, day: IsoDate): boolean {
-  if (habit.frequency === 'weekdays') return habit.weekdays.includes(isoWeekday(day));
+export function isScheduledOn(
+  habit: Pick<Habit, 'frequency' | 'weekdays' | 'history'>,
+  day: IsoDate,
+): boolean {
+  const rules = rulesOn(habit, day);
+  if (rules.frequency === 'weekdays') return rules.weekdays.includes(isoWeekday(day));
   return true;
 }
 
@@ -198,8 +259,11 @@ export function logOn(
 }
 
 /** Un jour est « réussi » quand l'objectif chiffré est atteint (ou la case cochée). */
-export function isDone(habit: Pick<Habit, 'target'>, log: HabitLog | undefined): boolean {
-  return !!log && log.status === 'done' && log.count >= habit.target;
+export function isDone(
+  habit: Pick<Habit, 'target' | 'history'>,
+  log: HabitLog | undefined,
+): boolean {
+  return !!log && log.status === 'done' && log.count >= rulesOn(habit, log.date).target;
 }
 
 /** Jour antérieur à la création de l'habitude : rien n'était attendu. */
@@ -214,11 +278,12 @@ export type DayState = 'done' | 'partial' | 'missed' | 'excused' | 'pending' | '
  * `missed` = prévu, jour passé et pas fait (ou noté « pas fait »), `off` = pas prévu.
  */
 export function dayState(
-  habit: Habit,
+  anyDay: Habit,
   logs: readonly HabitLog[],
   day: IsoDate,
   today: IsoDate,
 ): DayState {
+  const habit = rulesOn(anyDay, day);
   const log = logOn(logs, habit.id, day);
   // Avant sa création, une habitude n'était pas prévue (sauf un jour noté après coup).
   if (!log && beforeCreation(habit, day)) return 'off';
@@ -251,16 +316,17 @@ export function expectedPerWeek(habit: Habit): number {
 
 /**
  * Réussites attendues sur une semaine donnée : les jours d'avant la création de l'habitude ne
- * comptent pas, sauf ceux déjà réussis (notés après coup).
+ * comptent pas, sauf ceux déjà réussis (notés après coup), ni les jours excusés (malade…).
  */
 export function expectedInWeek(habit: Habit, logs: readonly HabitLog[], weekFrom: IsoDate): number {
   let days = 0;
   for (let i = 0; i < 7; i++) {
     const day = addDaysIso(weekFrom, i);
     if (!isScheduledOn(habit, day)) continue;
+    if (logOn(logs, habit.id, day)?.status === 'excused') continue;
     if (!beforeCreation(habit, day) || isDone(habit, logOn(logs, habit.id, day))) days++;
   }
-  return Math.min(expectedPerWeek(habit), days);
+  return Math.min(expectedPerWeek(rulesOn(habit, addDaysIso(weekFrom, 6))), days);
 }
 
 /**
@@ -275,7 +341,7 @@ export function expectedInWeekSoFar(
   today: IsoDate,
 ): number {
   const n = expectedInWeek(habit, logs, weekFrom);
-  if (habit.frequency !== 'weekly') return n;
+  if (rulesOn(habit, addDaysIso(weekFrom, 6)).frequency !== 'weekly') return n;
   const weekTo = addDaysIso(weekFrom, 6);
   if (today > weekTo || today < weekFrom) return n;
   const elapsed =
@@ -295,12 +361,17 @@ export function streak(
   weekStart = 1,
 ): number {
   if (habit.frequency === 'weekly') {
+    const first = logs.reduce(
+      (min, l) => (l.habitId === habit.id && l.date < min ? l.date : min),
+      today,
+    );
     let n = 0;
     let week = startOfWeekOn(today, weekStart);
-    if (doneInWeek(habit, logs, week) < habit.timesPerWeek) week = addDaysIso(week, -7);
-    for (let i = 0; i < 520; i++) {
-      if (doneInWeek(habit, logs, week) < habit.timesPerWeek) break;
-      n++;
+    for (let current = true; addDaysIso(week, 6) >= first; current = false) {
+      // Jours excusés retirés : une semaine entière de maladie est sautée, elle ne casse rien.
+      const need = expectedInWeek(habit, logs, week);
+      if (need > 0 && doneInWeek(habit, logs, week) >= need) n++;
+      else if (need > 0 && !current) break;
       week = addDaysIso(week, -7);
     }
     return n;

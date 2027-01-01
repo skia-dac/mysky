@@ -21,6 +21,7 @@ import {
   updateExam,
   type ExamInput,
 } from '@/modules/academic';
+import { deleteRevisionBlocks, listLateRevisions } from '@/modules/productivity';
 import { toIsoDate } from '@/shared/dates';
 import { useDb, useLiveQuery } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
@@ -28,6 +29,7 @@ import { useTheme } from '@/shared/theme';
 import {
   AppText,
   ChoiceChips,
+  confirmAction,
   confirmDestructive,
   DateTimeField,
   FormScreen,
@@ -124,6 +126,18 @@ export default function ExamFormScreen() {
       const input = toInput();
       if (params.id) {
         await updateExam(db, params.id, input);
+        // Examen avancé : les révisions prévues ce jour-là ou après n'ont plus de sens.
+        const late = await listLateRevisions(db, params.id, input.date);
+        if (
+          late.length > 0 &&
+          (await confirmAction(
+            t('exams.lateRevisionsTitle'),
+            t('exams.lateRevisionsMessage', { count: late.length }),
+            t('exams.lateRevisionsDelete'),
+            t('exams.lateRevisionsKeep'),
+          ))
+        )
+          await deleteRevisionBlocks(db, late);
         leave(goBack);
       } else {
         const id = await createExam(db, input);

@@ -146,6 +146,16 @@ Même compte sur A et B, tous deux connectés à Internet sauf mention contraire
 - [ ] Aucun widget n'affiche de description ni de contenu de note.
 - [ ] iPhone : lancer une révision. → La Live Activity « Révision » montre la matière et l'heure
       de fin.
+- [ ] Laisser l'app fermée deux jours. → Le widget montre le bon jour, et « dépensé
+      aujourd'hui » est reparti de zéro.
+
+## 8 bis. Rappels à l'heure et verrou [Go]
+
+- [ ] Android 12 ou plus : Réglages › Notifications › « Ouvrir « Alarmes et rappels » », autoriser
+      MySky, éteindre l'écran 30 min avant un cours. → Le rappel sonne à la minute près.
+- [ ] Mode focus pendant un cours, avec un rappel prévu au milieu. → Il sonne à la fin du cours.
+- [ ] iPhone, verrou activé : ouvrir « Ajouter » (ou un formulaire), passer à une autre app
+      1 minute, revenir. → L'écran verrouillé recouvre tout, et Face ID ouvre l'app.
 
 ## 9. Lecteur d'écran et texte à 200 % [Go]
 

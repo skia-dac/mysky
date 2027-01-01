@@ -16,6 +16,8 @@ export type SubjectUsage = {
   tasks: number;
   assignments: number;
   notes: number;
+  /** Séances de révision prévues ou faites. */
+  revisions: number;
 };
 
 /** Ce qui est lié à une matière : affiché AVANT de la supprimer (spécification §16). */

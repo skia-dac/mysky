@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { fieldLimits } from '@/shared/fieldLimits';
 import { requiredText } from '@/shared/validation';
+import { foldText } from '@/shared/textSearch';
 
 export const categoryKinds = ['expense', 'income'] as const;
 export type CategoryKind = (typeof categoryKinds)[number];
@@ -141,7 +142,7 @@ export const categorySuggestions: readonly CategorySuggestion[] = [
 
 /** Nom comparable : sans majuscules, accents ni espaces en trop (« Marché » = « marche »). */
 export function normalizeCategoryName(name: string): string {
-  return name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return foldText(name).replace(/\s+/g, ' ').trim();
 }
 
 /**

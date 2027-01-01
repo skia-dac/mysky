@@ -205,6 +205,8 @@ export type WidgetExtras = {
   weekStart: number;
   scheme?: 'light' | 'dark';
   money?: WidgetMoney;
+  /** Argent vu un autre jour (après minuit, « dépensé aujourd'hui » repart de zéro). */
+  moneyOn?: (day: IsoDate) => WidgetMoney;
 };
 
 export const WIDGET_LINKS: WidgetLinks = {
@@ -272,25 +274,23 @@ function toCourse(o: Occurrence, texts: WidgetTexts, now: Date): WidgetCourse {
   };
 }
 
-/** « dans 25 min », « dans 2 h 05 », « en cours ». */
-function startsIn(o: WidgetCourse, day: string, now: Date, texts: WidgetTexts): string {
+/**
+ * « Commence à 09:00 », « en cours ». Jamais « dans 25 min » : un widget n'est redessiné que de temps
+ * en temps, le compte à rebours resterait figé et donc faux.
+ */
+function startsIn(o: WidgetCourse, texts: WidgetTexts): string {
   if (o.ongoing) return texts.t('widget.ongoing');
-  const minutes = Math.max(
-    0,
-    Math.round((atTime(day, o.start).getTime() - now.getTime()) / 60_000),
-  );
-  if (minutes < 60) return texts.t('widget.inMinutes', { count: minutes });
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return texts.t('widget.inHours', { hours: h, minutes: String(m).padStart(2, '0') });
+  return texts.t('widget.startsAt', { time: o.start });
 }
 
 const EMPTY_EXTRAS: WidgetExtras = { sessions: [], weekStart: 1 };
 
-function buildStudy(data: TodayData, texts: WidgetTexts): WidgetStudy | null {
+function buildStudy(data: TodayData, texts: WidgetTexts, now: Date): WidgetStudy | null {
   const s = data.studySession;
   if (!s || s.endedAt !== null) return null;
   const end = plannedEnd(s);
+  // Minuteur arrivé au bout (entrées suivantes de la chronologie) : plus rien en cours.
+  if (end <= now) return null;
   return {
     kind: s.kind,
     subject: s.subjectId ? texts.subjectName(s.subjectId) : '',
@@ -585,7 +585,7 @@ export function buildWidgetData(
     moreTasks: Math.max(0, open.length - tasks.length),
     exams,
     upcomingExams,
-    study: buildStudy(data, texts),
+    study: buildStudy(data, texts, now),
     week: buildWeek(data, extras, now, texts),
     subjects: buildSubjects(data, subjects, now, texts, scheme),
     grades: buildGrades(data, subjects, texts, scheme),
@@ -593,12 +593,12 @@ export function buildWidgetData(
     habits: buildHabits(data, today, scheme),
     progress: buildProgress(data, extras, today, texts),
     links: WIDGET_LINKS,
-    money: extras.money ?? EMPTY_WIDGET_MONEY,
+    money: extras.moneyOn?.(today) ?? extras.money ?? EMPTY_WIDGET_MONEY,
     labels: {
       nextCourse: texts.t('widget.nextCourse'),
       noCourse: texts.t('widget.noCourse'),
       ongoing: texts.t('widget.ongoing'),
-      startsIn: next ? startsIn(next, today, now, texts) : '',
+      startsIn: next ? startsIn(next, texts) : '',
       today: texts.t('widget.today'),
       tasks: texts.t('widget.tasks'),
       noTask: texts.t('widget.noTask'),
@@ -640,16 +640,19 @@ export function buildWidgetData(
 
 export type WidgetTimelineEntry = { date: Date; props: WidgetData };
 
-/** Jours couverts par la chronologie iOS (aujourd'hui compris) : le widget avance seul jusque-là. */
-export const WIDGET_TIMELINE_DAYS = 3;
+/**
+ * Jours couverts par la chronologie (aujourd'hui compris) : le widget avance seul jusque-là, même si
+ * l'app n'est pas ouverte. La tâche de fond quotidienne la prolonge quand le système la laisse passer.
+ */
+export const WIDGET_TIMELINE_DAYS = 8;
 /** Nombre maximal d'entrées : iOS n'en conserve qu'un nombre limité par chronologie. */
 export const WIDGET_TIMELINE_MAX_ENTRIES = 60;
 
 /**
  * Chronologie pour iOS : une entrée maintenant, puis une à chaque début et fin de séance
- * et à minuit, sur trois jours, pour que « Prochain cours » avance sans que l'app soit ouverte.
- * Les moments sont pris dans l'ordre, jusqu'à la limite d'entrées : l'échéance la plus proche
- * est toujours servie en premier.
+ * et à minuit, pour que « Prochain cours » avance sans que l'app soit ouverte. Chaque minuit est
+ * toujours gardé (le widget montre le bon jour) ; les autres moments remplissent la place qui
+ * reste, du plus proche au plus lointain.
  */
 export function buildWidgetTimeline(
   data: TodayData,
@@ -661,7 +664,10 @@ export function buildWidgetTimeline(
 ): WidgetTimelineEntry[] {
   const today = toIsoDate(now);
   const last = addDaysIso(today, WIDGET_TIMELINE_DAYS - 1);
-  const moments = new Set<number>([now.getTime()]);
+  const kept = new Set<number>([now.getTime()]);
+  for (let d = 1; d < WIDGET_TIMELINE_DAYS; d += 1)
+    kept.add(atTime(addDaysIso(today, d), '00:00').getTime() + 1000);
+  const moments = new Set<number>();
   for (const o of occurrencesInRange(data.series, today, last, data)) {
     for (const t of [o.startTime, o.endTime]) {
       const at = atTime(o.date, t).getTime() + 1000;
@@ -673,12 +679,12 @@ export function buildWidgetTimeline(
     const end = plannedEnd(session).getTime() + 1000;
     if (end > now.getTime()) moments.add(end);
   }
-  for (let d = 1; d <= WIDGET_TIMELINE_DAYS; d += 1) {
-    moments.add(atTime(addDaysIso(today, d), '00:00').getTime() + 1000);
+  for (const ms of [...moments].sort((a, b) => a - b)) {
+    if (kept.size >= WIDGET_TIMELINE_MAX_ENTRIES) break;
+    kept.add(ms);
   }
-  return [...moments]
+  return [...kept]
     .sort((a, b) => a - b)
-    .slice(0, WIDGET_TIMELINE_MAX_ENTRIES)
     .map((ms) => {
       const at = new Date(ms);
       return { date: at, props: buildWidgetData(data, subjects, at, texts, themes, extras) };

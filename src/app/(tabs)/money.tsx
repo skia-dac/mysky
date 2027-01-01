@@ -15,7 +15,6 @@ import { HeaderButton } from '@/components/SearchButton';
 import { useLabels } from '@/hooks/useLabels';
 import { formatMoney } from '@/modules/finance';
 import { useMoneyData } from '@/projections';
-import { toIsoDate } from '@/shared/dates';
 import { formatShortDate } from '@/shared/format';
 import {
   Card,
@@ -29,12 +28,14 @@ import {
   SectionHeader,
   StateView,
 } from '@/shared/ui';
+import { useToday } from '@/shared/useNow';
 
 /** Onglet Argent : ce qu'il te reste, ce qui est à payer, tes dernières opérations. */
 export default function MoneyScreen() {
   const { t } = useTranslation();
   const labels = useLabels();
   const [offset, setOffset] = useState(0);
+  const today = useToday();
   const data = useMoneyData(offset);
   const money = useMoneyLabels(data.data?.input.categories ?? []);
 
@@ -51,7 +52,6 @@ export default function MoneyScreen() {
   }
   const { overview: o, input } = data.data;
   const fmt = (v: number) => formatMoney(v, o.currency);
-  const today = toIsoDate(new Date());
   const current = offset === 0;
   // Rien du tout (ni opération, ni report) : on guide le premier pas, sous la carte principale.
   // Une autre période vide dit seulement qu'il n'y a rien (plus bas, « Dernières opérations »).

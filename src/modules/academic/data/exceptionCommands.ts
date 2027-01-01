@@ -10,7 +10,7 @@ import {
   type OccurrenceOverrideInput,
 } from '../domain/exception';
 import { offPeriodInputSchema, type OffPeriodInput } from '../domain/offPeriod';
-import { courseValues, removeCourse } from './commands';
+import { courseValues, removeCourse, updateSeriesIn } from './commands';
 import { toCourseSeries, type CourseSeriesRow } from './rows';
 
 /** Portée d'une modification ou suppression sur un cours récurrent (§27, §28). */
@@ -57,6 +57,45 @@ export async function cancelOccurrence(db: Db, seriesId: string, date: IsoDate) 
       note: null,
     }),
   );
+}
+
+/**
+ * Cours unique déplacé (glisser-déposer) : c'est le cours lui-même qui change de jour et d'heures,
+ * pas une exception, pour que son formulaire montre toujours la vraie date.
+ * @returns faux si le cours se répète (à déplacer alors avec `overrideOccurrence`)
+ */
+export async function moveSingleCourse(
+  db: Db,
+  seriesId: string,
+  to: { date: IsoDate; startTime: string; endTime: string },
+): Promise<boolean> {
+  return write(db, async (w) => {
+    const series = await loadSeries(w, seriesId);
+    if (series.recurrence !== 'none') return false;
+    const adjusted = await w.db.getFirstAsync<{
+      new_room: string | null;
+      new_teacher: string | null;
+      new_title: string | null;
+    }>(
+      `SELECT new_room, new_teacher, new_title FROM course_exceptions
+        WHERE series_id = ? AND kind = 'modified' AND deleted_at IS NULL`,
+      [seriesId],
+    );
+    await updateSeriesIn(
+      w,
+      seriesId,
+      courseValues({
+        ...series,
+        startDate: to.date,
+        startTime: to.startTime,
+        endTime: to.endTime,
+        room: adjusted?.new_room ?? series.room,
+        teacher: adjusted?.new_teacher ?? series.teacher,
+        title: adjusted?.new_title ?? series.title,
+      }),
+    );
+    return true;
+  });
 }
 
 /** Retire l'exception d'une séance : elle redevient comme la série. */
@@ -121,16 +160,20 @@ export async function splitSeriesIn(
   assertInSeries(current, date);
   if (date <= current.validFrom) {
     // Rien avant cette date : c'est toute la série qui change.
-    await w.update('course_series', seriesId, values);
+    await updateSeriesIn(w, seriesId, values);
     return seriesId;
   }
   await w.update('course_series', seriesId, { valid_until: addDaysIso(date, -1) });
   const newId = await w.insert('course_series', values);
-  const moved = await w.db.getAllAsync<{ id: string }>(
-    'SELECT id FROM course_exceptions WHERE series_id = ? AND date >= ? AND deleted_at IS NULL',
+  const moved = await w.db.getAllAsync<{ id: string; date: string }>(
+    'SELECT id, date FROM course_exceptions WHERE series_id = ? AND date >= ? AND deleted_at IS NULL ORDER BY date',
     [seriesId, date],
   );
-  for (const e of moved) await w.update('course_exceptions', e.id, { series_id: newId });
+  for (const e of moved)
+    await w.update('course_exceptions', e.id, {
+      series_id: newId,
+      date: addDaysIso(e.date, values.weekday - current.weekday),
+    });
   return newId;
 }
 

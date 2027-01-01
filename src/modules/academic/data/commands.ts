@@ -1,5 +1,6 @@
-import type { IsoDate } from '@/shared/dates';
+import { addDaysIso, type IsoDate } from '@/shared/dates';
 import { write, type Db, type EntityWriter, type Values } from '@/shared/db';
+import { AppError } from '@/shared/errors';
 import { parseInput } from '@/shared/validation';
 
 import { courseInputSchema, type CourseInput } from '../domain/course';
@@ -186,10 +187,51 @@ export async function createCourse(db: Db, input: CourseInput) {
   return write(db, (w) => w.insert('course_series', values));
 }
 
-/** Phase 1 : modifie toute la série. Les options « ce cours seulement / et les suivants » arrivent en phase 4. */
+/** Modifie toute la série (« ce cours seulement » et « les suivants » : voir exceptionCommands). */
 export async function updateCourse(db: Db, id: string, input: CourseInput) {
   const values = courseValues(input);
-  return write(db, (w) => w.update('course_series', id, values));
+  return write(db, (w) => updateSeriesIn(w, id, values));
+}
+
+/**
+ * Modifie une série et garde ses exceptions à leur place : si le jour change (lundi → mardi), une
+ * séance annulée ou modifiée le reste, le nouveau jour de la même semaine. Cours unique : il n'a
+ * qu'une séance, ses anciens ajustements laissent la place aux nouvelles valeurs.
+ */
+export async function updateSeriesIn(
+  w: EntityWriter,
+  id: string,
+  values: ReturnType<typeof courseValues>,
+) {
+  const before = await w.db.getFirstAsync<{ weekday: number }>(
+    'SELECT weekday FROM course_series WHERE id = ? AND deleted_at IS NULL',
+    [id],
+  );
+  if (!before) throw new AppError('notFound');
+  const exceptions = await w.db.getAllAsync<{
+    id: string;
+    date: string;
+    kind: string;
+    new_date: string | null;
+  }>(
+    `SELECT id, date, kind, new_date FROM course_exceptions
+      WHERE series_id = ? AND deleted_at IS NULL ORDER BY date`,
+    [id],
+  );
+  for (const e of exceptions) {
+    if (values.recurrence === 'none') {
+      if (e.kind === 'modified') await w.softDelete('course_exceptions', e.id);
+      else if (e.date !== values.valid_from)
+        await w.update('course_exceptions', e.id, { date: values.valid_from });
+      continue;
+    }
+    const date = addDaysIso(e.date, values.weekday - before.weekday);
+    await w.update('course_exceptions', e.id, {
+      date,
+      new_date: e.new_date === date ? null : e.new_date,
+    });
+  }
+  await w.update('course_series', id, values);
 }
 
 /** Voir aussi `deleteCourseEverywhere` (workflows) : détache en plus les notes du cours. */

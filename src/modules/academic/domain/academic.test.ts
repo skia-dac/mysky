@@ -209,7 +209,11 @@ describe('exceptions et vacances (phase 4)', () => {
   });
 
   it('une séance déplacée apparaît à son nouveau jour, même si le jour prévu est hors période', () => {
-    const moved = ex('2026-09-28', 'modified', { newDate: '2026-10-01', newStartTime: '14:00' });
+    const moved = ex('2026-09-28', 'modified', {
+      newDate: '2026-10-01',
+      newStartTime: '14:00',
+      newEndTime: '16:00',
+    });
     const week = occurrencesInRange([base], '2026-09-28', '2026-10-04', { exceptions: [moved] });
     expect(week.map((o) => [o.date, o.originalDate, o.startTime])).toEqual([
       ['2026-10-01', '2026-09-28', '14:00'],

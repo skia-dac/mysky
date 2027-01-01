@@ -17,7 +17,7 @@ import {
   occurrencesBetween,
   type Recurring,
 } from '@/modules/finance';
-import { addDaysIso, toIsoDate } from '@/shared/dates';
+import { addDaysIso } from '@/shared/dates';
 import { useLiveQuery } from '@/shared/db';
 import { formatShortDate } from '@/shared/format';
 import { useTheme } from '@/shared/theme';
@@ -31,6 +31,7 @@ import {
   ListRow,
   SectionHeader,
 } from '@/shared/ui';
+import { useToday } from '@/shared/useNow';
 
 /**
  * Charges fixes et tontines : ce qui revient chaque mois ou chaque semaine. `highlight` (rappel
@@ -58,7 +59,7 @@ export default function RecurringScreen() {
   const cats = useLiveQuery(listCategories, ['money_categories'], []);
   const prefs = useLiveQuery(getMoneyPrefs, ['app_settings'], []);
   const money = useMoneyLabels(cats.data ?? []);
-  const today = toIsoDate(new Date());
+  const today = useToday();
   const all = list.data ?? [];
 
   const row = (r: Recurring) => {

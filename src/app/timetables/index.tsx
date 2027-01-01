@@ -16,7 +16,6 @@ import {
   type Timetable,
 } from '@/modules/academic';
 import { listRevisionBlocks } from '@/modules/productivity';
-import { toIsoDate } from '@/shared/dates';
 import { useLiveQuery } from '@/shared/db';
 import { formatDate, formatShortDate } from '@/shared/format';
 import { useTheme } from '@/shared/theme';
@@ -34,6 +33,7 @@ import {
   SubjectBar,
   TextButton,
 } from '@/shared/ui';
+import { useToday } from '@/shared/useNow';
 
 export default function TimetablesScreen() {
   const { t } = useTranslation();
@@ -45,7 +45,7 @@ export default function TimetablesScreen() {
   const series = useLiveQuery((db) => listCourseSeries(db), ['course_series'], []);
   const exams = useLiveQuery(listExams, ['exams'], []);
   const blocks = useLiveQuery((db) => listRevisionBlocks(db), ['revision_blocks'], []);
-  const today = toIsoDate(new Date());
+  const today = useToday();
 
   const courseRow = (c: CourseSeries) => {
     const subject = byId.get(c.subjectId);

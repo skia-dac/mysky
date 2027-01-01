@@ -14,6 +14,7 @@ import {
   type SubjectRow,
   type TimetableRow,
 } from './rows';
+import { textMatch } from '@/shared/textSearch';
 
 const ALIVE = 'deleted_at IS NULL';
 
@@ -132,41 +133,36 @@ export async function getOffPeriod(db: Db, id: string) {
   return row ? toOffPeriod(row) : null;
 }
 
-/** Nettoie une saisie pour un LIKE : pas de jokers venant de l'utilisateur. */
-export function likePattern(query: string): string {
-  return `%${query.trim().replace(/[%_\\]/g, '')}%`;
-}
-
 export async function searchSubjects(db: Db, query: string) {
-  const q = likePattern(query);
+  const match = textMatch(['name', 'code', 'teacher'], query);
   const rows = await db.getAllAsync<SubjectRow>(
-    `SELECT * FROM subjects WHERE ${ALIVE} AND (name LIKE ? OR code LIKE ? OR teacher LIKE ?) ORDER BY name COLLATE NOCASE LIMIT 20`,
-    [q, q, q],
+    `SELECT * FROM subjects WHERE ${ALIVE} AND ${match.sql} ORDER BY name COLLATE NOCASE LIMIT 20`,
+    match.params,
   );
   return rows.map(toSubject);
 }
 
 /** Cours dont le titre, la salle, le prof. ou le nom de la matière correspond. */
 export async function searchCourseSeries(db: Db, query: string) {
-  const q = likePattern(query);
+  const match = textMatch(['c.title', 'c.room', 'c.teacher', 's.name'], query);
   const rows = await db.getAllAsync<CourseSeriesRow>(
     `SELECT c.* FROM course_series c JOIN subjects s ON s.id = c.subject_id
      WHERE c.deleted_at IS NULL AND s.deleted_at IS NULL
-       AND (c.title LIKE ? OR c.room LIKE ? OR c.teacher LIKE ? OR s.name LIKE ?)
+       AND ${match.sql}
      ORDER BY c.weekday, c.start_time LIMIT 20`,
-    [q, q, q, q],
+    match.params,
   );
   return rows.map(toCourseSeries);
 }
 
 export async function searchExams(db: Db, query: string) {
-  const q = likePattern(query);
+  const match = textMatch(['e.title', 'e.room', 'e.description', 's.name'], query);
   const rows = await db.getAllAsync<ExamRow>(
     `SELECT e.* FROM exams e JOIN subjects s ON s.id = e.subject_id
      WHERE e.deleted_at IS NULL AND s.deleted_at IS NULL
-       AND (e.title LIKE ? OR e.room LIKE ? OR e.description LIKE ? OR s.name LIKE ?)
+       AND ${match.sql}
      ORDER BY e.date LIMIT 20`,
-    [q, q, q, q],
+    match.params,
   );
   return rows.map(toExam);
 }

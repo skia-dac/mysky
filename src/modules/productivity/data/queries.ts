@@ -8,6 +8,7 @@ import {
   type PersonalEventRow,
   type WorkItemRow,
 } from './rows';
+import { textMatch } from '@/shared/textSearch';
 
 const ALIVE = 'deleted_at IS NULL';
 
@@ -72,25 +73,29 @@ export async function countWorkForSubject(db: Db, subjectId: string) {
         [subjectId],
       )
     )?.n ?? 0;
-  return { tasks: await count('tasks'), assignments: await count('assignments') };
+  return {
+    tasks: await count('tasks'),
+    assignments: await count('assignments'),
+    revisions: await count('revision_blocks'),
+  };
 }
 
 export async function searchWorkItems(db: Db, kind: WorkKind, query: string) {
-  const q = `%${query.trim().replace(/[%_\\]/g, '')}%`;
+  const match = textMatch(['w.title', 'w.description', 's.name'], query);
   const rows = await db.getAllAsync<WorkItemRow>(
     `SELECT w.* FROM ${tableOf(kind)} w LEFT JOIN subjects s ON s.id = w.subject_id
-     WHERE w.deleted_at IS NULL AND (w.title LIKE ? OR w.description LIKE ? OR s.name LIKE ?)
+     WHERE w.deleted_at IS NULL AND ${match.sql}
      ORDER BY w.due_date LIMIT 20`,
-    [q, q, q],
+    match.params,
   );
   return rows.map(toWorkItem(kind));
 }
 
 export async function searchPersonalEvents(db: Db, query: string) {
-  const q = `%${query.trim().replace(/[%_\\]/g, '')}%`;
+  const match = textMatch(['title', 'description'], query);
   const rows = await db.getAllAsync<PersonalEventRow>(
-    `SELECT * FROM personal_events WHERE ${ALIVE} AND (title LIKE ? OR description LIKE ?) ORDER BY date LIMIT 20`,
-    [q, q],
+    `SELECT * FROM personal_events WHERE ${ALIVE} AND ${match.sql} ORDER BY date LIMIT 20`,
+    match.params,
   );
   return rows.map(toPersonalEvent);
 }
@@ -109,6 +114,16 @@ export async function listWorkItemsSince(db: Db, kind: WorkKind, from: string) {
     [from, from],
   );
   return rows.map(toWorkItem(kind));
+}
+
+/** Instants où une tâche ou un devoir a été terminé depuis `from` (série de jours actifs). */
+export async function listCompletionTimes(db: Db, from: string): Promise<string[]> {
+  const rows = await db.getAllAsync<{ at: string }>(
+    `SELECT completed_at AS at FROM tasks WHERE ${ALIVE} AND status = 'done' AND completed_at >= ?
+     UNION SELECT completed_at FROM assignments WHERE ${ALIVE} AND status = 'done' AND completed_at >= ?`,
+    [from, from],
+  );
+  return rows.map((r) => r.at);
 }
 
 /** Rendez-vous à partir de `from` (agenda : les anciens ne sont pas relus). */

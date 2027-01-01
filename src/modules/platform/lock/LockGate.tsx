@@ -131,27 +131,36 @@ export function LockGate() {
 
   if (enabled && !locked && covered) return <PrivacyCover />;
   if (!enabled || !locked) return null;
-  return (
+  const screen = (
+    <View
+      testID="lock-screen"
+      accessibilityViewIsModal
+      style={{
+        ...StyleSheet.absoluteFill,
+        backgroundColor: colors.background,
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: spacing.xxl,
+        gap: spacing.lg,
+      }}
+    >
+      <Feather name="lock" size={48} color={colors.primary} />
+      <AppText variant="title" style={{ textAlign: 'center' }}>
+        {t('lock.title')}
+      </AppText>
+      <AppText color="muted" style={{ textAlign: 'center' }}>
+        {t('lock.message')}
+      </AppText>
+      <Button label={t('lock.unlock')} onPress={() => void unlock()} />
+    </View>
+  );
+  // iPhone : une seconde fenêtre (Modal) ne s'ouvre pas par-dessus « Ajouter » ou un formulaire déjà
+  // présenté. La fenêtre du dessus, elle, recouvre tout.
+  return Platform.OS === 'ios' ? (
+    <FullWindowOverlay>{screen}</FullWindowOverlay>
+  ) : (
     <Modal visible animationType="none" onRequestClose={() => undefined}>
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: colors.background,
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: spacing.xxl,
-          gap: spacing.lg,
-        }}
-      >
-        <Feather name="lock" size={48} color={colors.primary} />
-        <AppText variant="title" style={{ textAlign: 'center' }}>
-          {t('lock.title')}
-        </AppText>
-        <AppText color="muted" style={{ textAlign: 'center' }}>
-          {t('lock.message')}
-        </AppText>
-        <Button label={t('lock.unlock')} onPress={() => void unlock()} />
-      </View>
+      {screen}
     </Modal>
   );
 }

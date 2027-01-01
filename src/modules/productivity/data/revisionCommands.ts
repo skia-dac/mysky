@@ -138,6 +138,22 @@ export async function deleteRevisionBlock(db: Db, id: string) {
   return write(db, (w) => w.softDelete('revision_blocks', id));
 }
 
+/** Séances encore prévues pour un examen, mais placées le jour de l'examen ou après (date avancée). */
+export async function listLateRevisions(db: Db, examId: string, examDate: IsoDate) {
+  const rows = await db.getAllAsync<{ id: string }>(
+    `SELECT id FROM revision_blocks
+      WHERE ${ALIVE} AND exam_id = ? AND status = 'planned' AND date >= ?`,
+    [examId, examDate],
+  );
+  return rows.map((r) => r.id);
+}
+
+export async function deleteRevisionBlocks(db: Db, ids: readonly string[]) {
+  return write(db, async (w) => {
+    for (const id of ids) await w.softDelete('revision_blocks', id);
+  });
+}
+
 /** Supprime les séances encore prévues d'un examen (pour refaire le plan). */
 export async function deletePlannedRevisionsOfExam(db: Db, examId: string) {
   return write(db, async (w) => {

@@ -9,7 +9,10 @@ import {
   habitFrequencies,
   habitInputSchema,
   habitLogStatuses,
+  historyAfterChange,
   missReasons,
+  parseHistory,
+  rulesOn,
   type Checkpoint,
   type CheckpointInput,
   type Habit,
@@ -36,6 +39,7 @@ type HabitRow = {
   tracks_body?: number;
   position: number;
   created_at: string;
+  rules_history?: string | null;
 };
 
 type HabitLogRow = {
@@ -70,10 +74,10 @@ const toHabit = (r: HabitRow): Habit => ({
   unit: r.unit,
   reminderTime: r.reminder_time,
   autoStudy: r.auto_study === 1,
-  // Aussi dérivé de l'icône : la mise à jour de la migration 15 n'est pas passée par le serveur.
-  tracksBody: r.tracks_body === 1 || r.icon === 'activity',
+  tracksBody: r.tracks_body === 1,
   position: r.position,
   createdOn: toIsoDate(new Date(r.created_at)),
+  history: parseHistory(r.rules_history),
 });
 
 const toLog = (r: HabitLogRow): HabitLog => ({
@@ -151,7 +155,23 @@ export async function createHabit(db: Db, input: HabitInput): Promise<string> {
 
 export async function updateHabit(db: Db, id: string, input: HabitInput): Promise<void> {
   const values = habitValues(input);
-  await write(db, (w) => w.update('habits', id, values));
+  await write(db, async (w) => {
+    const row = await w.db.getFirstAsync<HabitRow>(
+      `SELECT * FROM habits WHERE id = ? AND ${ALIVE}`,
+      [id],
+    );
+    if (!row) throw new AppError('notFound');
+    // Objectif ou fréquence changés : les jours passés gardent les règles qu'ils avaient.
+    const history = historyAfterChange(
+      toHabit(row),
+      parseInput(habitInputSchema, input),
+      toIsoDate(new Date()),
+    );
+    await w.update('habits', id, {
+      ...values,
+      rules_history: history.length > 0 ? JSON.stringify(history) : null,
+    });
+  });
 }
 
 /** Supprime l'habitude et tout son historique (à confirmer avant). */
@@ -194,11 +214,10 @@ async function upsertLog(
   else await w.insert('habit_logs', { habit_id: habitId, date, ...values });
 }
 
-async function targetOf(w: EntityWriter, habitId: string): Promise<number> {
-  const h = await w.db.getFirstAsync<{ target: number }>('SELECT target FROM habits WHERE id = ?', [
-    habitId,
-  ]);
-  return h?.target ?? 1;
+/** Objectif de ce jour-là (il a pu changer depuis). */
+async function targetOf(w: EntityWriter, habitId: string, date: IsoDate): Promise<number> {
+  const h = await w.db.getFirstAsync<HabitRow>('SELECT * FROM habits WHERE id = ?', [habitId]);
+  return h ? rulesOn(toHabit(h), date).target : 1;
 }
 
 /** Coche (objectif atteint) ou décoche une habitude pour un jour. */
@@ -215,7 +234,7 @@ export async function setHabitDone(
       return;
     }
     await upsertLog(w, habitId, date, {
-      count: await targetOf(w, habitId),
+      count: await targetOf(w, habitId, date),
       status: 'done',
       reason_code: null,
       reason: null,
@@ -329,7 +348,12 @@ export async function setHabitDuration(
       await w.update('habit_logs', row.id, {
         duration_minutes: minutes,
         ...(minutes !== null && row.status !== 'done'
-          ? { status: 'done', count: await targetOf(w, habitId), reason_code: null, reason: null }
+          ? {
+              status: 'done',
+              count: await targetOf(w, habitId, date),
+              reason_code: null,
+              reason: null,
+            }
           : {}),
       });
       return;
@@ -338,7 +362,7 @@ export async function setHabitDuration(
     await w.insert('habit_logs', {
       habit_id: habitId,
       date,
-      count: await targetOf(w, habitId),
+      count: await targetOf(w, habitId, date),
       status: 'done',
       reason_code: null,
       reason: null,

@@ -92,7 +92,9 @@ describe('« Retirer la date » d’une tâche', () => {
       dueTime: '14:00',
     });
     await rescheduleWorkItem(db, 'task', id, null);
-    await restoreWorkDates(db, [{ kind: 'task', id, dueDate: '2026-10-10', dueTime: '14:00' }]);
+    await restoreWorkDates(db, [
+      { kind: 'task', id, dueDate: '2026-10-10', dueTime: '14:00', reminderAt: null },
+    ]);
     expect(await getWorkItem(db, 'task', id)).toMatchObject({
       dueDate: '2026-10-10',
       dueTime: '14:00',

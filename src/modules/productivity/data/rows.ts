@@ -24,6 +24,8 @@ export type WorkItemRow = {
   repeat_rule: string;
   estimated_minutes: number | null;
   space?: string | null;
+  /** Tâche répétée : celle qui a créé celle-ci. */
+  repeat_parent_id?: string | null;
 };
 
 export const toWorkItem =

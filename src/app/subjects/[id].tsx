@@ -101,7 +101,13 @@ export default function SubjectDetailScreen() {
   const askDelete = async () => {
     try {
       const usage = await subjectUsage(db, s.id);
-      const total = usage.courses + usage.exams + usage.tasks + usage.assignments + usage.notes;
+      const total =
+        usage.courses +
+        usage.exams +
+        usage.tasks +
+        usage.assignments +
+        usage.notes +
+        usage.revisions;
       if (total === 0) {
         const ok = await confirmDestructive(
           t('subjects.deleteTitle', { name: s.name }),
@@ -117,7 +123,8 @@ export default function SubjectDetailScreen() {
     }
   };
   const deleteOptions: ChoiceOption[] = [
-    ...(deleteSheet && deleteSheet.tasks + deleteSheet.assignments + deleteSheet.notes > 0
+    ...(deleteSheet &&
+    deleteSheet.tasks + deleteSheet.assignments + deleteSheet.notes + deleteSheet.revisions > 0
       ? [
           {
             label: t('subjects.keepWork'),

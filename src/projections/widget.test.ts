@@ -117,7 +117,7 @@ describe('données des widgets', () => {
     const w = buildWidgetData(data, subjects, now, texts, themes);
     expect(w.date).toBe('Mercredi 23 septembre');
     expect(w.next?.title).toBe('Marketing');
-    expect(w.labels.startsIn).toBe('widget.inMinutes{"count":30}');
+    expect(w.labels.startsIn).toBe('widget.startsAt{"time":"09:00"}');
     expect(w.courses.map((c) => c.title)).toEqual(['Marketing', 'TD Finance']);
     expect(w.tasks.map((t) => [t.title, t.overdue])).toEqual([['Étude de cas', true]]);
     expect(w.moreTasks).toBe(0);
@@ -132,7 +132,7 @@ describe('données des widgets', () => {
     expect(during.labels.startsIn).toBe('widget.ongoing');
     const later = buildWidgetData(data, subjects, new Date(2026, 8, 23, 12, 0), texts, themes);
     expect(later.next?.title).toBe('TD Finance');
-    expect(later.labels.startsIn).toBe('widget.inHours{"hours":2,"minutes":"00"}');
+    expect(later.labels.startsIn).toBe('widget.startsAt{"time":"14:00"}');
     const evening = buildWidgetData(data, subjects, new Date(2026, 8, 23, 17, 0), texts, themes);
     expect(evening.next).toBeNull();
   });
@@ -140,15 +140,23 @@ describe('données des widgets', () => {
   it('prévoit une entrée de chronologie à chaque début et fin de séance, puis à minuit', () => {
     const entries = buildWidgetTimeline(data, subjects, now, texts, themes);
     const hours = entries.map((e) => `${e.date.getHours()}:${e.date.getMinutes()}`);
-    expect(hours).toEqual(['8:30', '9:0', '11:0', '14:0', '16:0', '0:0', '0:0', '0:0']);
+    expect(hours).toEqual([
+      ...['8:30', '9:0', '11:0', '14:0', '16:0'],
+      ...Array.from({ length: 7 }, () => '0:0'),
+      // Mercredi suivant : les mêmes cours.
+      ...['9:0', '11:0', '14:0', '16:0'],
+    ]);
     expect(entries[1]?.props.next?.ongoing).toBe(true);
     expect(entries[5]?.props.courses).toEqual([]);
   });
 
-  it('prolonge la chronologie sur trois jours, une entrée à chaque minuit', () => {
+  it('prolonge la chronologie sur huit jours, une entrée à chaque minuit', () => {
     const entries = buildWidgetTimeline(data, subjects, now, texts, themes);
     const days = entries.map((e) => e.date.getDate());
-    expect(days).toEqual([23, 23, 23, 23, 23, 24, 25, 26]);
+    expect(days).toEqual([
+      ...[23, 23, 23, 23, 23, 24, 25, 26, 27, 28, 29],
+      ...[30, 30, 30, 30, 30],
+    ]);
     expect(entries[5]?.props.next).toBeNull();
     expect(entries[6]?.props.exams).toEqual([{ title: 'Marketing', when: 'countdown.today' }]);
   });
@@ -168,7 +176,7 @@ describe('données des widgets', () => {
       '25 0',
       '25 9',
       '25 11',
-      '26 0',
+      ...['26 0', '27 0', '28 0', '29 0', '30 0', '30 9', '30 11'],
     ]);
     expect(entries[4]?.props.next?.ongoing).toBe(true);
     const many = {
@@ -187,6 +195,8 @@ describe('données des widgets', () => {
     expect(capped[0]?.date.getTime()).toBe(now.getTime());
     const times = capped.map((e) => e.date.getTime());
     expect([...times].sort((a, b) => a - b)).toEqual(times);
+    // Même avec trop de séances, le dernier jour garde son minuit : le widget montre le bon jour.
+    expect(capped.at(-1)?.date.getDate()).toBe(30);
   });
 
   it('prépare les données des autres widgets : révision, semaine, matières, notes, examens, mois', () => {

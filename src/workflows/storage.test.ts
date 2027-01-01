@@ -137,6 +137,7 @@ describe('suppression d’une matière (§16)', () => {
       tasks: 1,
       assignments: 1,
       notes: 0,
+      revisions: 0,
     });
   });
 

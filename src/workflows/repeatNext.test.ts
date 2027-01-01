@@ -5,9 +5,13 @@ import { createTestDb } from '@/test/memoryDb';
 
 let db: Db & { close(): void };
 beforeEach(async () => {
+  jest.useFakeTimers({ now: new Date('2026-11-07T10:00:00'), advanceTimers: true });
   db = await createTestDb();
 });
-afterEach(() => db.close());
+afterEach(() => {
+  db.close();
+  jest.useRealTimers();
+});
 
 const daily = {
   title: 'Exercices',

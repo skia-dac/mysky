@@ -2,16 +2,20 @@ import * as BackgroundTask from 'expo-background-task';
 import { openDatabaseAsync } from 'expo-sqlite';
 import * as TaskManager from 'expo-task-manager';
 
-import { getLanguagePreference } from '@/modules/identity';
+import { Appearance } from 'react-native';
+
+import { getAppearancePreference, getLanguagePreference } from '@/modules/identity';
 import { loadAgenda } from '@/projections';
 import { DATABASE_NAME, setupDatabase, type Db } from '@/shared/db';
 import { detectLanguage, i18n } from '@/shared/i18n';
 import { logger } from '@/shared/logger';
 
+import { loadWidgetTimeline } from '../widgets/load';
+import { anyWidgetInstalled, syncWidgets } from '../widgets/sync';
 import { syncScheduledNotifications } from './scheduler';
 
 /**
- * Tâche de fond quotidienne : reprogramme les rappels sans que l'app soit ouverte.
+ * Tâche de fond quotidienne : reprogramme les rappels et prolonge les widgets sans ouvrir l'app.
  * Le quota de 60 notifications programmées s'épuise en quelques jours ; sans cette tâche, un
  * étudiant qui n'ouvre pas l'app une semaine n'a plus de rappels.
  */
@@ -38,10 +42,22 @@ export async function refreshNotificationsInBackground(now = new Date()): Promis
       logger.error(e, { where: 'backgroundLanguage' }),
     );
     const data = await loadAgenda(db);
-    return await syncScheduledNotifications(db, data, now);
+    const count = await syncScheduledNotifications(db, data, now);
+    // Les widgets avancent aussi, sinon ils s'arrêtent au dernier jour calculé par l'app.
+    await refreshWidgets(db, now).catch((e: unknown) =>
+      logger.error(e, { where: 'backgroundWidgets' }),
+    );
+    return count;
   } finally {
     await db.closeAsync();
   }
+}
+
+async function refreshWidgets(db: Db, now: Date): Promise<void> {
+  if (!(await anyWidgetInstalled())) return;
+  const chosen = await getAppearancePreference(db);
+  const scheme = chosen === 'auto' ? Appearance.getColorScheme() : chosen;
+  await syncWidgets(await loadWidgetTimeline(db, scheme === 'dark' ? 'dark' : 'light', now));
 }
 
 /** À appeler une fois, hors composant : définit la tâche auprès du gestionnaire de tâches. */

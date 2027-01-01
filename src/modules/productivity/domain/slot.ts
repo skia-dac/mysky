@@ -48,7 +48,34 @@ export const slotInputSchema = z
   });
 
 export type SlotInput = z.input<typeof slotInputSchema>;
-export type Slot = z.output<typeof slotInputSchema> & { id: string };
+/** Un seul jour modifié : null = annulé, sinon déplacé (jour et heures de cette fois). */
+export type SlotDayChange = { date: IsoDate; startTime: Time; endTime: Time } | null;
+export type Slot = z.output<typeof slotInputSchema> & {
+  id: string;
+  /** Par jour prévu (clé) ; les autres semaines ne changent pas. */
+  changes?: Readonly<Record<IsoDate, SlotDayChange>>;
+};
+
+const dayChangesSchema = z.record(
+  isoDate,
+  z.object({ date: isoDate, startTime: time, endTime: time }).nullable(),
+);
+
+export function parseDayChanges(json: string | null | undefined): Record<IsoDate, SlotDayChange> {
+  if (!json) return {};
+  try {
+    return dayChangesSchema.parse(JSON.parse(json));
+  } catch {
+    return {};
+  }
+}
+
+/** Le créneau revient-il ce jour-là ? */
+export function slotHasDay(s: Slot, day: IsoDate, anchor: IsoDate, weekStart: number): boolean {
+  if (!s.weekdays.includes(isoWeekday(day))) return false;
+  if (day < s.validFrom || (s.validUntil && day > s.validUntil)) return false;
+  return s.rotation === 'every' || rotationOf(day, anchor, weekStart) === s.rotation;
+}
 
 /** Créneau de nuit : il finit le lendemain (ex. 22:00 → 06:00). */
 export function isOvernight(s: { startTime: Time; endTime: Time }): boolean {
@@ -66,7 +93,9 @@ export function slotMinutes(s: { startTime: Time; endTime: Time }): number {
  */
 export function rotationOf(day: IsoDate, anchor: IsoDate, weekStart: number): 'A' | 'B' {
   const w = startOfWeekOn(day, weekStart);
-  const a = startOfWeekOn(anchor, weekStart);
+  // Le milieu de la semaine A, pas son premier jour : changer « la semaine commence le… » ne fait
+  // alors jamais passer le repère dans la semaine d'à côté (A et B seraient inversées).
+  const a = startOfWeekOn(addDaysIso(anchor, 3), weekStart);
   const weeks = Math.round(daysBetween(a, w) / 7);
   return ((weeks % 2) + 2) % 2 === 0 ? 'A' : 'B';
 }
@@ -81,6 +110,11 @@ export function isSlotEvent(e: Pick<PersonalEvent, 'id'>): boolean {
 /** Id du créneau d'une séance (`slot:<id>:<date>`). */
 export function slotIdOf(e: Pick<PersonalEvent, 'id'>): string {
   return e.id.slice(SLOT_EVENT_PREFIX.length).split(':')[0] ?? '';
+}
+
+/** Jour prévu par le créneau (pas celui où la séance a été déplacée). */
+export function slotDayOf(e: Pick<PersonalEvent, 'id'>): IsoDate {
+  return e.id.slice(SLOT_EVENT_PREFIX.length).split(':')[1] ?? '';
 }
 
 /** Suffixe de la seconde moitié d'une séance de nuit (`slot:<id>:<date>:next`, le lendemain 00:00–fin). */
@@ -105,40 +139,45 @@ export function slotOccurrences(
   weekStart: number,
 ): PersonalEvent[] {
   const out: PersonalEvent[] = [];
+  const add = (s: Slot, planned: IsoDate, at: NonNullable<SlotDayChange>) => {
+    const overnight = isOvernight(at);
+    const base = {
+      title: s.title,
+      description: s.location,
+      reminderAt: null,
+      space: s.space,
+    };
+    const id = `${SLOT_EVENT_PREFIX}${s.id}:${planned}`;
+    if (at.date >= from && at.date <= to)
+      out.push({
+        ...base,
+        id,
+        date: at.date,
+        startTime: at.startTime,
+        endTime: overnight ? '23:59' : at.endTime,
+      });
+    const next = addDaysIso(at.date, 1);
+    if (overnight && next >= from && next <= to)
+      out.push({
+        ...base,
+        id: `${id}${SLOT_NEXT_SUFFIX}`,
+        date: next,
+        startTime: '00:00',
+        endTime: at.endTime,
+      });
+  };
   // On part de la veille : une séance de nuit commencée la veille déborde sur `from`.
-  for (let d = addDaysIso(from, -1); d <= to; d = addDaysIso(d, 1)) {
-    const wd = isoWeekday(d);
-    for (const s of slots) {
-      if (!s.weekdays.includes(wd)) continue;
-      if (d < s.validFrom || (s.validUntil && d > s.validUntil)) continue;
-      if (s.rotation !== 'every' && rotationOf(d, anchor, weekStart) !== s.rotation) continue;
-      const overnight = isOvernight(s);
-      if (d >= from)
-        out.push({
-          id: `${SLOT_EVENT_PREFIX}${s.id}:${d}`,
-          title: s.title,
-          date: d,
-          startTime: s.startTime,
-          endTime: overnight ? '23:59' : s.endTime,
-          description: s.location,
-          reminderAt: null,
-          space: s.space,
-        });
-      const next = addDaysIso(d, 1);
-      if (overnight && next <= to)
-        out.push({
-          id: `${SLOT_EVENT_PREFIX}${s.id}:${d}${SLOT_NEXT_SUFFIX}`,
-          title: s.title,
-          date: next,
-          startTime: '00:00',
-          endTime: s.endTime,
-          description: s.location,
-          reminderAt: null,
-          space: s.space,
-        });
-    }
-  }
-  return out;
+  for (let d = addDaysIso(from, -1); d <= to; d = addDaysIso(d, 1))
+    for (const s of slots)
+      if (s.changes?.[d] === undefined && slotHasDay(s, d, anchor, weekStart))
+        add(s, d, { date: d, startTime: s.startTime, endTime: s.endTime });
+  // Séances déplacées : le jour prévu peut être hors de la période montrée.
+  for (const s of slots)
+    for (const [planned, change] of Object.entries(s.changes ?? {}))
+      if (change && slotHasDay(s, planned, anchor, weekStart)) add(s, planned, change);
+  return out.sort(
+    (a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? ''),
+  );
 }
 
 /** Copies des rendez-vous d'une semaine vers la suivante (« Copier la semaine dernière »). */

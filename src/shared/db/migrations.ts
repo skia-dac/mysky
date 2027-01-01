@@ -602,4 +602,16 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE profiles ADD COLUMN preferences TEXT;
     `,
   },
+  {
+    version: 22,
+    name: 'anciennes règles des habitudes, jours modifiés des créneaux, suivi du corps au choix',
+    // Le suivi du corps était forcé par l'icône « activité » : il devient une vraie valeur, envoyée au compte.
+    sql: `
+      ALTER TABLE habits ADD COLUMN rules_history TEXT;
+      ALTER TABLE work_slots ADD COLUMN day_changes TEXT;
+      UPDATE habits SET tracks_body = 1,
+          sync_status = CASE sync_status WHEN 'synced' THEN 'pending_update' ELSE sync_status END
+        WHERE icon = 'activity' AND tracks_body = 0 AND deleted_at IS NULL;
+    `,
+  },
 ];

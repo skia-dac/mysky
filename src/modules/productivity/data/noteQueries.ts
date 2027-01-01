@@ -8,6 +8,7 @@ import {
   type NoteCategoryRow,
   type NoteRow,
 } from './noteRows';
+import { textMatch } from '@/shared/textSearch';
 
 const ALIVE = 'deleted_at IS NULL';
 
@@ -45,10 +46,10 @@ export async function listNotes(
 
 /** Recherche simple sur le titre et le contenu (§53). */
 export async function searchNotes(db: Db, query: string) {
-  const q = `%${query.trim().replace(/[%_]/g, '')}%`;
+  const match = textMatch(['title', 'content'], query);
   const rows = await db.getAllAsync<NoteRow>(
-    `SELECT * FROM notes WHERE ${ALIVE} AND (title LIKE ? OR content LIKE ?) ORDER BY updated_at DESC LIMIT 100`,
-    [q, q],
+    `SELECT * FROM notes WHERE ${ALIVE} AND ${match.sql} ORDER BY updated_at DESC LIMIT 100`,
+    match.params,
   );
   return rows.map(toNote);
 }
@@ -65,12 +66,13 @@ const SUMMARY_COLUMNS = `id, title, substr(content, 1, ${NOTE_EXCERPT_CHARS}) AS
  * titre et TOUT le contenu (comme `searchNotes`). Ne pas enregistrer une note lue ainsi.
  */
 export async function listNoteSummaries(db: Db, query = '') {
-  const q = query.trim().replace(/[%_]/g, '');
+  const q = query.trim().replace(/[%_\\]/g, '');
+  const match = textMatch(['title', 'content'], q);
   const rows = q
     ? await db.getAllAsync<NoteRow>(
-        `SELECT ${SUMMARY_COLUMNS} FROM notes WHERE ${ALIVE} AND (title LIKE ? OR content LIKE ?)
+        `SELECT ${SUMMARY_COLUMNS} FROM notes WHERE ${ALIVE} AND ${match.sql}
          ORDER BY updated_at DESC LIMIT 100`,
-        [`%${q}%`, `%${q}%`],
+        match.params,
       )
     : await db.getAllAsync<NoteRow>(
         `SELECT ${SUMMARY_COLUMNS} FROM notes WHERE ${ALIVE} ORDER BY updated_at DESC`,

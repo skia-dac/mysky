@@ -1,9 +1,17 @@
+import type { IsoDate } from '@/shared/dates';
 import { write, type Db } from '@/shared/db';
 import { AppError } from '@/shared/errors';
 import { normalizeSpaceValue } from '@/shared/spaces';
 import { parseInput } from '@/shared/validation';
 
-import { slotInputSchema, type Slot, type SlotInput, type SlotRotation } from '../domain/slot';
+import {
+  parseDayChanges,
+  slotInputSchema,
+  type Slot,
+  type SlotDayChange,
+  type SlotInput,
+  type SlotRotation,
+} from '../domain/slot';
 
 type SlotRow = {
   id: string;
@@ -18,6 +26,7 @@ type SlotRow = {
   valid_until: string | null;
   color_id: string;
   space: string;
+  day_changes?: string | null;
 };
 
 function parseDays(v: string): number[] {
@@ -42,6 +51,7 @@ const toSlot = (r: SlotRow): Slot => ({
   validUntil: r.valid_until,
   colorId: r.color_id,
   space: normalizeSpaceValue(r.space),
+  changes: parseDayChanges(r.day_changes),
 });
 
 function slotValues(input: SlotInput) {
@@ -85,6 +95,31 @@ export async function createSlot(db: Db, input: SlotInput) {
 export async function updateSlot(db: Db, id: string, input: SlotInput) {
   const values = slotValues(input);
   return write(db, (w) => w.update('work_slots', id, values));
+}
+
+/**
+ * Change UNE séance d'un créneau : `null` l'annule, un jour et des heures la déplacent, `undefined`
+ * la remet comme d'habitude.
+ */
+export async function setSlotDay(
+  db: Db,
+  id: string,
+  day: IsoDate,
+  change: SlotDayChange | undefined,
+) {
+  return write(db, async (w) => {
+    const row = await w.db.getFirstAsync<SlotRow>(
+      'SELECT * FROM work_slots WHERE id = ? AND deleted_at IS NULL',
+      [id],
+    );
+    if (!row) throw new AppError('notFound');
+    const changes = { ...toSlot(row).changes };
+    if (change === undefined) delete changes[day];
+    else changes[day] = change;
+    await w.update('work_slots', id, {
+      day_changes: Object.keys(changes).length > 0 ? JSON.stringify(changes) : null,
+    });
+  });
 }
 
 export async function deleteSlot(db: Db, id: string) {

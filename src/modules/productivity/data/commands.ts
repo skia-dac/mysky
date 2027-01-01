@@ -1,4 +1,4 @@
-import type { IsoDate } from '@/shared/dates';
+import { addDaysIso, type IsoDate } from '@/shared/dates';
 import { nowIso, write, type Db, type EntityWriter } from '@/shared/db';
 import { AppError } from '@/shared/errors';
 import { isoDate, parseInput, time } from '@/shared/validation';
@@ -7,7 +7,7 @@ import { personalEventInputSchema, type PersonalEventInput } from '../domain/per
 import {
   assertReminderNotPast,
   nextOccurrenceInput,
-  postponedReminder,
+  rescheduledReminder,
   workItemInputSchema,
   type WorkItemInput,
   type WorkKind,
@@ -38,6 +38,24 @@ function workValues(input: WorkItemInput, kind: WorkKind) {
 }
 
 /**
+ * Jour du mois d'une tâche mensuelle. Le 31 devient le 28 en février : on remonte la chaîne des
+ * répétitions tant que l'échéance est un dernier jour du mois, pour revenir au 31 en mars.
+ */
+async function monthlyDay(w: EntityWriter, kind: WorkKind, row: WorkItemRow) {
+  const isMonthEnd = (d: string) => addDaysIso(d, 1).endsWith('-01');
+  let day = row.due_date ? Number(row.due_date.slice(8)) : undefined;
+  let current: WorkItemRow | null = row;
+  for (let i = 0; i < 24 && current?.due_date && current.repeat_parent_id; i++) {
+    if (!isMonthEnd(current.due_date)) break;
+    current = await w.db.getFirstAsync<WorkItemRow>(`SELECT * FROM ${tableOf(kind)} WHERE id = ?`, [
+      current.repeat_parent_id,
+    ]);
+    if (current?.due_date) day = Math.max(day ?? 0, Number(current.due_date.slice(8)));
+  }
+  return day;
+}
+
+/**
  * Tâche répétée qui vient d'être terminée : crée la suivante (une seule fois par passage
  * à « terminé »). La suivante garde l'id de celle qui l'a créée (`repeat_parent_id`) : si elle
  * existe encore (décocher puis recocher), rien n'est créé. Deux tâches de même titre (par
@@ -49,7 +67,11 @@ async function spawnNext(w: EntityWriter, kind: WorkKind, id: string): Promise<s
     [id],
   );
   if (!row) return null;
-  const next = nextOccurrenceInput(toWorkItem(kind)(row));
+  const next = nextOccurrenceInput(
+    toWorkItem(kind)(row),
+    undefined,
+    row.repeat_rule === 'monthly' ? await monthlyDay(w, kind, row) : undefined,
+  );
   if (!next) return null;
   const existing = await w.db.getFirstAsync<{ id: string }>(
     `SELECT id FROM ${tableOf(kind)} WHERE repeat_parent_id = ? AND deleted_at IS NULL LIMIT 1`,
@@ -146,6 +168,8 @@ async function rescheduleIn(
   id: string,
   dueDate: IsoDate | null,
   dueTime?: string | null,
+  /** Rappel exact à remettre (annulation) ; absent = il suit l'échéance. */
+  reminder?: string | null,
 ) {
   const row = await w.db.getFirstAsync<WorkItemRow>(
     `SELECT * FROM ${tableOf(kind)} WHERE id = ? AND deleted_at IS NULL`,
@@ -153,11 +177,15 @@ async function rescheduleIn(
   );
   if (!row) throw new AppError('notFound');
   const item = toWorkItem(kind)(row);
+  const next = {
+    dueDate,
+    dueTime: dueDate === null ? null : dueTime === undefined ? item.dueTime : dueTime,
+  };
   await w.update(tableOf(kind), id, {
     due_date: dueDate,
     // Sans date, une heure limite n'a plus de sens : elle part avec la date.
     ...(dueDate === null ? { due_time: null } : dueTime === undefined ? {} : { due_time: dueTime }),
-    reminder_at: postponedReminder(item, dueDate),
+    reminder_at: reminder === undefined ? rescheduledReminder(item, next) : reminder,
   });
   return item;
 }
@@ -187,6 +215,7 @@ export type WorkDateSnapshot = {
   id: string;
   dueDate: IsoDate | null;
   dueTime: string | null;
+  reminderAt: string | null;
 };
 
 /**
@@ -203,7 +232,13 @@ export async function rescheduleWorkItems(
     const previous: WorkDateSnapshot[] = [];
     for (const it of items) {
       const before = await rescheduleIn(w, it.kind, it.id, dueDate);
-      previous.push({ kind: it.kind, id: it.id, dueDate: before.dueDate, dueTime: before.dueTime });
+      previous.push({
+        kind: it.kind,
+        id: it.id,
+        dueDate: before.dueDate,
+        dueTime: before.dueTime,
+        reminderAt: before.reminderAt,
+      });
     }
     return previous;
   });
@@ -212,7 +247,8 @@ export async function rescheduleWorkItems(
 /** Remet les échéances enregistrées par `rescheduleWorkItems` (une seule transaction). */
 export async function restoreWorkDates(db: Db, previous: readonly WorkDateSnapshot[]) {
   return write(db, async (w) => {
-    for (const p of previous) await rescheduleIn(w, p.kind, p.id, p.dueDate, p.dueTime);
+    for (const p of previous)
+      await rescheduleIn(w, p.kind, p.id, p.dueDate, p.dueTime, p.reminderAt);
   });
 }
 

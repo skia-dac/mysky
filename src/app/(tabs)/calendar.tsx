@@ -34,7 +34,7 @@ import {
   weekdayOrder,
   type IsoDate,
 } from '@/shared/dates';
-import { isSlotEvent } from '@/modules/productivity';
+import { isSlotEvent, isSlotNextPart } from '@/modules/productivity';
 import { useSpaces } from '@/shared/SpacesContext';
 import { useDb } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
@@ -82,7 +82,10 @@ export default function CalendarScreen() {
     viewModes.includes(params.mode as ViewMode) ? (params.mode as ViewMode) : 'day',
   );
   const [shown, setShown] = useState<ReadonlySet<CalendarFilter>>(new Set(calendarFilters));
-  const [selected, setSelected] = useState<IsoDate>(today);
+  // `null` : aujourd'hui. Le calendrier resté ouvert passe ainsi au nouveau jour à minuit.
+  const [picked, setPicked] = useState<IsoDate | null>(null);
+  const selected = picked ?? today;
+  const setSelected = (day: IsoDate) => setPicked(day === today ? null : day);
   const spaces = useSpaces();
   const study = spaces.has('study');
   // Sans Études : ni cours, ni examens, ni révisions à filtrer.
@@ -143,15 +146,16 @@ export default function CalendarScreen() {
 
   /** Déplace un élément ; `false` si rien n'a bougé (refusé, annulé, échec). */
   const move = async (item: CalendarItem, to: MoveTarget): Promise<boolean> => {
-    if (item.kind === 'event' && isSlotEvent(item.event)) {
-      // Séance d'un créneau fixe : elle se change dans « Mon planning » (toutes les semaines).
+    const slot = item.kind === 'event' && isSlotEvent(item.event);
+    if (slot && isSlotNextPart(item.event)) {
+      // Fin d'une séance de nuit : c'est son début, la veille, qui se déplace.
       showInfo(t('planning.slotMoveTitle'), t('planning.slotMoveMessage'));
       return false;
     }
-    if (item.kind === 'course') {
-      // Un cours revient chaque semaine : on précise que seule cette séance bouge.
+    if (slot || (item.kind === 'course' && item.occurrence.recurrence !== 'none')) {
+      // Il revient chaque semaine : on précise que seule cette séance bouge.
       const ok = await confirmAction(
-        t('calendar.moveCourseTitle'),
+        t(slot ? 'planning.moveDayTitle' : 'calendar.moveCourseTitle'),
         t('calendar.moveCourseMessage', {
           date: formatShortDate(to.date, labels.lang),
           time: to.startTime,

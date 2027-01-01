@@ -37,6 +37,8 @@ export type PlannedReminder = {
   body: { key: string; params?: Record<string, string | number> };
   action: ReminderAction;
   category?: 'endOfCourse';
+  /** Heure de ce qui est annoncé (cours, rendez-vous, révision…) : un rappel retardé n'arrive jamais après. */
+  startsAt?: Date;
 };
 
 /** iOS garde au plus 64 notifications programmées : on en planifie moins, par ordre de date. */
@@ -139,6 +141,7 @@ export function planReminders(
               params: { minutes, time: o.startTime, room: o.room ?? '' },
             },
             action: { kind: 'course', seriesId: o.seriesId, date: o.originalDate },
+            startsAt: atTime(o.date, o.startTime),
           });
         }
       }
@@ -179,6 +182,7 @@ export function planReminders(
           }
         : { key: 'notif.workBodyNoDate', params: { title: w.title } },
       action: { kind: 'work', workKind: w.kind, id: w.id },
+      ...(w.dueDate && w.dueTime ? { startsAt: atTime(w.dueDate, w.dueTime) } : {}),
     });
   }
 
@@ -193,6 +197,7 @@ export function planReminders(
         title: { key: 'notif.eventTitle', params: { title: e.title } },
         body: { key: 'notif.eventBody', params: { date: e.date, time: e.startTime ?? '' } },
         action: { kind: 'event', id: e.id },
+        ...(e.startTime ? { startsAt: atTime(e.date, e.startTime) } : {}),
       });
     }
   }
@@ -212,6 +217,7 @@ export function planReminders(
             params: { count: days, time: e.time ?? '' },
           },
           action: { kind: 'exam', id: e.id },
+          ...(e.time ? { startsAt: atTime(e.date, e.time) } : {}),
         });
       }
     }
@@ -254,6 +260,7 @@ export function planReminders(
           params: { minutes: REVISION_REMINDER_MINUTES, time: b.startTime },
         },
         action: { kind: 'revision', id: b.id },
+        startsAt: atTime(b.date, b.startTime),
       });
     }
   }
@@ -430,7 +437,7 @@ export function safetyNet(
       body: { key: 'notif.refreshBody' },
       action: { kind: 'refresh' },
     };
-    if (applyFocus([net], data, prefs, now).length > 0) return net;
+    if (applyFocus([net], data, prefs, now)[0]?.fireAt.getTime() === at.getTime()) return net;
   }
   return null;
 }
@@ -464,9 +471,14 @@ export function capReminders(
 
 type Window = { from: number; to: number };
 
+/** Dernier moment utile pour annoncer ce qui commence pendant (ou juste après) le focus. */
+const FOCUS_LAST_CALL_MS = 5 * 60_000;
+
 /**
- * Mode focus : retire les rappels qui tomberaient pendant un cours ou une session de révision.
- * La fin de cours et la fin de session restent : ce sont elles qui marquent la sortie du focus.
+ * Mode focus : un rappel qui tomberait pendant un cours ou une session de révision attend la fin.
+ * Il n'est jamais perdu : si ce qu'il annonce commence avant la fin du focus (le cours d'après, un
+ * rendez-vous), il sonne 5 minutes avant, même en plein focus. La fin de cours et la fin de session
+ * gardent leur heure : ce sont elles qui marquent la sortie du focus.
  */
 export function applyFocus(
   reminders: PlannedReminder[],
@@ -495,10 +507,25 @@ export function applyFocus(
   if (windows.length === 0) return reminders;
   const exempt = (r: PlannedReminder) =>
     r.action.kind === 'endOfCourse' || r.action.kind === 'study';
-  return reminders.filter((r) => {
-    if (exempt(r)) return true;
-    const t = r.fireAt.getTime();
-    return !windows.some((w) => w.from <= t && t < w.to);
+  windows.sort((a, b) => a.from - b.from);
+  return reminders.map((r) => {
+    if (exempt(r)) return r;
+    let t = r.fireAt.getTime();
+    // Cours à la suite : la fin de l'un peut tomber dans le suivant.
+    for (const w of windows) if (w.from <= t && t < w.to) t = w.to;
+    if (t === r.fireAt.getTime()) return r;
+    const latest = r.startsAt
+      ? r.startsAt.getTime() - FOCUS_LAST_CALL_MS
+      : Number.POSITIVE_INFINITY;
+    const fireAt = new Date(Math.max(r.fireAt.getTime(), Math.min(t, latest)));
+    if (fireAt.getTime() === r.fireAt.getTime()) return r;
+    const minutes = r.startsAt && Math.round((r.startsAt.getTime() - fireAt.getTime()) / 60_000);
+    // « Dans 15 min » : recalculé pour la nouvelle heure.
+    const body =
+      minutes !== undefined && r.body.params?.minutes !== undefined
+        ? { ...r.body, params: { ...r.body.params, minutes: Math.max(0, minutes) } }
+        : r.body;
+    return { ...r, fireAt, body };
   });
 }
 

@@ -1,7 +1,7 @@
 import { addDaysIso, isoWeekday, type IsoDate } from '@/shared/dates';
 
 import type { CourseSeries, Occurrence } from './course';
-import type { CourseException } from './exception';
+import { overrideEndAfterStart, type CourseException } from './exception';
 import { isDayOff, type OffPeriod } from './offPeriod';
 
 export type OccurrenceContext = {
@@ -22,13 +22,16 @@ function buildOccurrence(
   originalDate: IsoDate,
   ex: CourseException | undefined,
 ): Occurrence {
+  // Série changée depuis (ou sur un autre téléphone) : une heure ajustée qui ne va plus avec la
+  // nouvelle (14:00 → 11:00) est ignorée.
+  const hours = ex && overrideEndAfterStart(s, ex) ? ex : undefined;
   return {
     seriesId: s.id,
     subjectId: s.subjectId,
     date: ex?.kind === 'modified' && ex.newDate ? ex.newDate : originalDate,
     originalDate,
-    startTime: ex?.newStartTime ?? s.startTime,
-    endTime: ex?.newEndTime ?? s.endTime,
+    startTime: hours?.newStartTime ?? s.startTime,
+    endTime: hours?.newEndTime ?? s.endTime,
     title: ex?.newTitle ?? s.title,
     teacher: ex?.newTeacher ?? s.teacher,
     room: ex?.newRoom ?? s.room,
@@ -46,7 +49,8 @@ function buildOccurrence(
  * puis ajustées :
  * - exception « modified » : heures / salle / prof. remplacés pour ce jour, voire jour déplacé ;
  * - exception « cancelled » : la séance reste, marquée annulée (§29) ;
- * - vacances avec suspension : la séance est masquée (§42), sans rien supprimer.
+ * - vacances avec suspension : la séance est masquée (§42), sans rien supprimer ; un cours unique
+ *   (rattrapage…), posé exprès ce jour-là, reste visible.
  */
 export function occurrencesInRange(
   series: readonly CourseSeries[],
@@ -74,7 +78,8 @@ export function occurrencesInRange(
     while (day <= end) {
       const ex = byKey.get(`${s.id}|${day}`);
       // Une séance déplacée est ajoutée plus bas, à son nouveau jour.
-      if (!isMoved(ex) && !isDayOff(suspending, day) && seriesHasDay(s, day)) {
+      const suspended = s.recurrence !== 'none' && isDayOff(suspending, day);
+      if (!isMoved(ex) && !suspended && seriesHasDay(s, day)) {
         result.push(buildOccurrence(s, day, ex));
       }
       if (s.recurrence === 'none') break;
@@ -87,7 +92,7 @@ export function occurrencesInRange(
     const s = seriesById.get(ex.seriesId);
     const target = ex.newDate as IsoDate;
     if (!s || target < from || target > to || !seriesHasDay(s, ex.date)) continue;
-    if (isDayOff(suspending, target)) continue;
+    if (s.recurrence !== 'none' && isDayOff(suspending, target)) continue;
     result.push(buildOccurrence(s, ex.date, ex));
   }
 

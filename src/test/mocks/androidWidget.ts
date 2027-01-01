@@ -4,6 +4,7 @@ export const FlexWidget = stub;
 export const TextWidget = stub;
 export const requestWidgetUpdate = jest.fn(async () => undefined);
 export const requestWidgetUpdateById = jest.fn(async () => undefined);
+export const getWidgetInfo = jest.fn(async (): Promise<unknown[]> => []);
 export const registerWidgetTaskHandler = jest.fn();
 export const registerWidgetConfigurationScreen = jest.fn();
 export type WidgetInfo = { widgetName: string; widgetId: number; width: number; height: number };

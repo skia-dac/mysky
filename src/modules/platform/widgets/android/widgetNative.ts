@@ -41,6 +41,22 @@ export function requestWidgetUpdate(
   return androidWidgetPackage.requestWidgetUpdate(...args);
 }
 
+/** Widgets posés sur l'écran d'accueil, par nom. Inconnu (erreur) : on fait comme s'il était posé. */
+export async function installedWidgets<T extends string>(names: readonly T[]): Promise<T[]> {
+  const get = androidWidgetPackage?.getWidgetInfo;
+  if (!get) return [...names];
+  const found = await Promise.all(
+    names.map(async (name) => {
+      try {
+        return (await get(name)).length > 0;
+      } catch {
+        return true;
+      }
+    }),
+  );
+  return names.filter((_, i) => found[i]);
+}
+
 export function registerAndroidWidgetHandlers(
   handler: Parameters<AndroidWidgetPackage['registerWidgetTaskHandler']>[0],
   screen: Parameters<AndroidWidgetPackage['registerWidgetConfigurationScreen']>[0],

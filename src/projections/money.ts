@@ -4,6 +4,7 @@ import {
   findCategory,
   occurrencesBetween,
   shiftPeriod,
+  periodContaining,
   signedAmount,
   type BudgetPeriod,
   type DueItem,
@@ -146,6 +147,25 @@ const net = (list: readonly Transaction[], plus: string, minus: string) =>
     (s, t) => s + (t.kind === plus ? t.amountMinor : t.kind === minus ? -t.amountMinor : 0),
     0,
   );
+
+/**
+ * Les mêmes données vues un autre jour (widget après minuit) : la période change avec lui, et ce
+ * qui restait à la fin de l'ancienne devient le solde de départ de la nouvelle.
+ */
+export function moneyInputOn(input: MoneyInput, day: IsoDate): MoneyInput {
+  if (day <= input.range.to) return { ...input, today: day };
+  const range = periodContaining(day, input.period);
+  const before = input.transactions.filter(
+    (t) => t.currency === input.currency && t.date >= input.range.from && t.date < range.from,
+  );
+  return {
+    ...input,
+    today: day,
+    range,
+    balanceBeforeRange:
+      input.balanceBeforeRange + before.reduce((sum, t) => sum + signedAmount(t), 0),
+  };
+}
 
 /** Vue d'ensemble de l'argent pour une période (fonction pure, testée). */
 export function moneyOverview(input: MoneyInput): MoneyOverview {

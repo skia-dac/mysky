@@ -56,6 +56,7 @@ export {
   groupDue,
   latePeriods,
   moneyHero,
+  moneyInputOn,
   moneyOverview,
   openLoans,
   periodLabel,

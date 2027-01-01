@@ -14,17 +14,20 @@ import {
   createSlot,
   deleteSlot,
   getSlot,
+  setSlotDay,
   isOvernight,
   slotRotations,
   updateSlot,
   type SlotInput,
 } from '@/modules/productivity';
 import { toIsoDate, weekdayOrder } from '@/shared/dates';
-import { useDb } from '@/shared/db';
+import { useDb, useLiveQuery } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
+import { formatShortDate } from '@/shared/format';
 import { minTouchSize, subjectColors, useTheme } from '@/shared/theme';
 import {
   AppText,
+  Card,
   ChoiceChips,
   confirmDestructive,
   DateTimeField,
@@ -45,7 +48,14 @@ export default function SlotFormScreen() {
   const db = useDb();
   const { colors, radius, scheme, spacing } = useTheme();
   const weekStart = useWeekStart();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  /** `day` : séance d'où l'on vient (calendrier, Aujourd'hui). */
+  const { id, day } = useLocalSearchParams<{ id?: string; day?: string }>();
+  const saved = useLiveQuery(
+    (d) => (id ? getSlot(d, id) : Promise.resolve(null)),
+    ['work_slots'],
+    [id],
+  );
+  const today = toIsoDate(new Date());
   const [form, setForm] = useState<SlotInput>({
     title: '',
     weekdays: [1, 2, 3, 4, 5],
@@ -89,6 +99,21 @@ export default function SlotFormScreen() {
     }
   };
 
+  const changes = saved.data?.changes ?? {};
+  // La séance ouverte, puis les jours à venir déjà annulés ou déplacés (pour les remettre).
+  const dayRows = [
+    ...new Set([
+      ...(day ? [day] : []),
+      ...Object.entries(changes)
+        .filter(([planned, c]) => planned >= today || (c !== null && c.date >= today))
+        .map(([planned]) => planned),
+    ]),
+  ].sort();
+  const changeDay = (planned: string, change: null | undefined) => {
+    if (!id) return;
+    setSlotDay(db, id, planned, change).catch((e: unknown) => showError(userMessageKey(e)));
+  };
+
   const days = form.weekdays ?? [];
   const toggleDay = (d: number) =>
     set({ weekdays: days.includes(d) ? days.filter((x) => x !== d) : [...days, d] });
@@ -108,6 +133,40 @@ export default function SlotFormScreen() {
       }
     >
       <Stack.Screen options={{ title: id ? t('planning.editSlot') : t('planning.newSlot') }} />
+      {id && dayRows.length > 0 ? (
+        <Card>
+          <View style={{ gap: spacing.sm }}>
+            <AppText variant="bodyStrong">{t('planning.oneDayTitle')}</AppText>
+            {dayRows.map((planned) => {
+              const c = changes[planned];
+              const date = formatShortDate(planned, labels.lang);
+              return (
+                <View key={planned} style={{ gap: spacing.xxs }}>
+                  <AppText color={c === undefined ? 'text' : 'muted'}>
+                    {c === undefined
+                      ? date
+                      : c === null
+                        ? t('planning.dayCancelled', { date })
+                        : t('planning.dayMoved', {
+                            date,
+                            to: formatShortDate(c.date, labels.lang),
+                            time: c.startTime,
+                          })}
+                  </AppText>
+                  <TextButton
+                    label={t(c === undefined ? 'planning.cancelDay' : 'planning.restoreDay')}
+                    color={c === undefined ? 'danger' : undefined}
+                    onPress={() => changeDay(planned, c === undefined ? null : undefined)}
+                  />
+                </View>
+              );
+            })}
+            <AppText variant="caption" color="muted">
+              {t('planning.oneDayHint')}
+            </AppText>
+          </View>
+        </Card>
+      ) : null}
       <TextField
         label={t('planning.slotTitle')}
         required

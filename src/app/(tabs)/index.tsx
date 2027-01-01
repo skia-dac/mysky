@@ -1,9 +1,7 @@
-import Feather from '@expo/vector-icons/Feather';
 import { router } from 'expo-router';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
-import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 
 import { CourseRow, EventRow, ExamRow, RevisionRow, WorkRow } from '@/components/AgendaRows';
 import { usePostpone } from '@/components/PostponeSheet';
@@ -15,7 +13,10 @@ import { ProfileButton } from '@/components/ProfileButton';
 import { QuickAddMenu } from '@/components/QuickAddMenu';
 import { AccountReminderCard } from '@/components/today/AccountReminderCard';
 import { DayLineCard } from '@/components/today/DayLineCard';
+import { NextCourseCard } from '@/components/today/NextCourseCard';
+import { NoticeCard } from '@/components/today/NoticeCard';
 import { TodayGlance } from '@/components/today/TodayGlance';
+import { TodayWelcome } from '@/components/today/TodayWelcome';
 import { useProfile } from '@/hooks/useProfile';
 import { useWeekStart } from '@/hooks/useWeekStart';
 import {
@@ -26,39 +27,27 @@ import {
 } from '@/modules/identity';
 import { isScheduledOn, logOn, subtaskCounts, type Habit } from '@/modules/productivity';
 import { useSubjects } from '@/hooks/useSubjects';
-import {
-  buildDayLine,
-  buildToday,
-  capList,
-  TODAY_TODO_LIMIT,
-  useAgendaData,
-  type NextCourse,
-} from '@/projections';
+import { buildDayLine, buildToday, capList, TODAY_TODO_LIMIT, useAgendaData } from '@/projections';
 import { timeToMinutes } from '@/shared/dates';
 import { settingTable, useLiveQuery } from '@/shared/db';
 import { useSpaces } from '@/shared/SpacesContext';
-import { formatDuration, formatLongDate } from '@/shared/format';
-import { useTheme } from '@/shared/theme';
+import { formatLongDate } from '@/shared/format';
 import { useNow } from '@/shared/useNow';
 import {
   AppText,
-  Button,
   Card,
   EmptyState,
   FAB_CLEARANCE,
-  IconBadge,
   loadStateOf,
   RiseIn,
   Screen,
   SectionHeader,
   StateView,
   TextButton,
-  Tappable,
 } from '@/shared/ui';
 
 export default function TodayScreen() {
   const { t, i18n } = useTranslation();
-  const { colors, spacing } = useTheme();
   const now = useNow();
   const agenda = useAgendaData();
   const { subjects, byId, loading } = useSubjects();
@@ -215,21 +204,12 @@ export default function TodayScreen() {
                 ))}
               </Card>
             ) : (
-              <RiseIn>
-                <Tappable accessibilityRole="button" onPress={() => router.push('/habits')}>
-                  <Card>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-                      <IconBadge icon="target" />
-                      <View style={{ flex: 1 }}>
-                        <AppText variant="bodyStrong">{t('habits.startTitle')}</AppText>
-                        <AppText variant="caption" color="muted">
-                          {t('habits.startHint')}
-                        </AppText>
-                      </View>
-                    </View>
-                  </Card>
-                </Tappable>
-              </RiseIn>
+              <NoticeCard
+                icon="target"
+                title={t('habits.startTitle')}
+                hint={t('habits.startHint')}
+                onPress={() => router.push('/habits')}
+              />
             )}
           </>
         ),
@@ -338,133 +318,43 @@ export default function TodayScreen() {
           </>
         }
       >
-        {studyWelcome ? (
-          <EmptyState
-            icon="book-open"
-            title={t('today.firstSubject')}
-            message={t('today.firstSubjectHint')}
-            action={{
-              label: t('profile.addSubject'),
-              onPress: () => router.push('/subjects/form'),
-            }}
-            secondaryAction={{
-              label: t('work.newTask'),
-              onPress: () =>
-                router.push({
-                  pathname: '/work/form',
-                  params: view ? { date: view.today } : {},
-                }),
-            }}
-          />
-        ) : study && !loading && subjects.length === 0 ? (
-          <RiseIn>
-            <Card>
-              <View style={{ gap: spacing.md }}>
-                <AppText variant="heading">{t('today.firstSubject')}</AppText>
-                <AppText color="muted">{t('today.firstSubjectHint')}</AppText>
-                <Button
-                  label={t('profile.addSubject')}
-                  onPress={() => router.push('/subjects/form')}
-                />
-              </View>
-            </Card>
-          </RiseIn>
-        ) : null}
-
-        {firstStep ? (
-          spaces.has('work') ? (
-            <EmptyState
-              icon="briefcase"
-              title={t('today.firstStep.workTitle')}
-              message={t('today.firstStep.workHint')}
-              action={{
-                label: t('work.newTask'),
-                onPress: () =>
-                  router.push({
-                    pathname: '/work/form',
-                    params: view ? { date: view.today } : {},
-                  }),
-              }}
-              secondaryAction={{
-                label: t('events.new'),
-                onPress: () => router.push({ pathname: '/events/form', params: {} }),
-              }}
-            />
-          ) : (
-            <EmptyState
-              icon="home"
-              title={t('today.firstStep.personalTitle')}
-              message={t('today.firstStep.personalHint')}
-              action={{
-                label: t('work.newTask'),
-                onPress: () =>
-                  router.push({
-                    pathname: '/work/form',
-                    params: view ? { date: view.today } : {},
-                  }),
-              }}
-              secondaryAction={{
-                label: t('habits.new'),
-                onPress: () => router.push('/habits/form'),
-              }}
-            />
-          )
-        ) : null}
+        <TodayWelcome
+          kind={studyWelcome ? 'study' : firstStep ? 'firstStep' : null}
+          noSubject={study && !loading && subjects.length === 0}
+          today={view?.today}
+        />
 
         {agendaState !== 'ready' ? (
           <StateView state={agendaState} rows={4} onRetry={agenda.retry} />
         ) : null}
 
         {agenda.data?.studySession ? (
-          <RiseIn>
-            <Tappable accessibilityRole="button" onPress={() => router.push('/study')}>
-              <Card>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-                  <IconBadge icon="clock" />
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="bodyStrong">{t('study.bannerTitle')}</AppText>
-                    <AppText variant="caption" color="muted">
-                      {t('study.bannerHint')}
-                    </AppText>
-                  </View>
-                </View>
-              </Card>
-            </Tappable>
-          </RiseIn>
+          <NoticeCard
+            icon="clock"
+            title={t('study.bannerTitle')}
+            hint={t('study.bannerHint')}
+            onPress={() => router.push('/study')}
+          />
         ) : null}
 
         {view?.dayOff ? (
-          <RiseIn>
-            <Card>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-                <IconBadge icon="sun" color="warning" background="warningSoft" />
-                <AppText variant="bodyStrong" style={{ flex: 1 }}>
-                  {t('today.dayOff', { name: view.dayOff.name })}
-                </AppText>
-              </View>
-            </Card>
-          </RiseIn>
+          <NoticeCard
+            icon="sun"
+            tone="warning"
+            title={t('today.dayOff', { name: view.dayOff.name })}
+          />
         ) : null}
 
         <AccountReminderCard />
 
         {view && eveningCard ? (
-          <RiseIn>
-            <Tappable accessibilityRole="button" onPress={() => router.push('/review')}>
-              <Card>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-                  <IconBadge icon="moon" />
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="bodyStrong">{t('review.cardTitle')}</AppText>
-                    <AppText variant="caption" color="muted">
-                      {t('review.cardHint')}
-                    </AppText>
-                  </View>
-                  <Feather name="chevron-right" size={20} color={colors.muted} />
-                </View>
-              </Card>
-            </Tappable>
-          </RiseIn>
+          <NoticeCard
+            icon="moon"
+            title={t('review.cardTitle')}
+            hint={t('review.cardHint')}
+            onPress={() => router.push('/review')}
+            chevron
+          />
         ) : null}
 
         {view
@@ -503,103 +393,5 @@ export default function TodayScreen() {
       />
       {postpone.sheet}
     </View>
-  );
-}
-
-const easeNextCard = FadeInDown.duration(320).springify().damping(18).stiffness(170);
-
-function NextCourseCard({ next, subjectName }: { next: NextCourse; subjectName: string }) {
-  const { t } = useTranslation();
-  const { colors, radius, spacing } = useTheme();
-  const reduced = useReducedMotion();
-  const o = next.occurrence;
-  const ongoing = next.state === 'ongoing';
-  const time = formatDuration(next.minutes);
-  const info = (icon: 'clock' | 'map-pin' | 'user', text: string | null) =>
-    text ? (
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-        <Feather name={icon} size={15} color={colors.onPrimary} />
-        <AppText color="onPrimary">{text}</AppText>
-      </View>
-    ) : null;
-
-  return (
-    // La carte et « Prendre des notes » sont deux boutons FRÈRES : un bouton dans un bouton
-    // serait inatteignable avec VoiceOver (il lit la carte comme un seul élément).
-    <Animated.View
-      entering={reduced ? undefined : easeNextCard}
-      style={{ backgroundColor: colors.primary, borderRadius: radius.xl, overflow: 'hidden' }}
-    >
-      <Tappable
-        accessibilityRole="button"
-        accessibilityLabel={`${ongoing ? t('today.ongoing') : t('today.nextCourse')} : ${subjectName}, ${o.startTime} – ${o.endTime}`}
-        onPress={() =>
-          router.push({
-            pathname: '/courses/[id]',
-            params: { id: o.seriesId, date: o.originalDate },
-          })
-        }
-        style={() => ({
-          padding: spacing.xl,
-          paddingBottom: spacing.sm,
-          gap: spacing.sm,
-        })}
-      >
-        <View
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: spacing.sm,
-          }}
-        >
-          <AppText variant="label" color="onPrimary" style={{ letterSpacing: 1 }}>
-            {(ongoing ? t('today.ongoing') : t('today.nextCourse')).toLocaleUpperCase()}
-          </AppText>
-          <AppText variant="bodyStrong" color="onPrimary">
-            {ongoing ? t('today.endsIn', { time }) : t('today.startsIn', { time })}
-          </AppText>
-        </View>
-        <AppText variant="headline" color="onPrimary">
-          {o.title ?? subjectName}
-        </AppText>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg }}>
-          {info('clock', `${o.startTime} – ${o.endTime}`)}
-          {info('map-pin', o.room)}
-          {info('user', o.teacher)}
-        </View>
-      </Tappable>
-      <View style={{ paddingHorizontal: spacing.xl, paddingBottom: spacing.xl }}>
-        <Tappable
-          accessibilityRole="button"
-          onPress={() =>
-            router.push({
-              pathname: '/notes/[id]',
-              params: {
-                id: 'new',
-                subjectId: o.subjectId,
-                courseSeriesId: o.seriesId,
-                courseDate: o.originalDate,
-              },
-            })
-          }
-          style={() => ({
-            marginTop: spacing.xs,
-            minHeight: 46,
-            borderRadius: radius.md,
-            backgroundColor: colors.onPrimary,
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexDirection: 'row',
-            gap: spacing.sm,
-          })}
-        >
-          <Feather name="file-text" size={18} color={colors.primary} />
-          <AppText variant="bodyStrong" color="primary">
-            {t('notes.takeNotes')}
-          </AppText>
-        </Tappable>
-      </View>
-    </Animated.View>
   );
 }

@@ -20,6 +20,7 @@ import {
   courseTypes,
   createCourse,
   getCourseSeries,
+  listOffPeriods,
   listTimetables,
   occurrencesInRange,
   updateCourse,
@@ -66,6 +67,7 @@ export default function CourseFormScreen() {
   const following = params.scope === 'following' && !!params.date;
   const { subjects, byId } = useSubjects();
   const timetables = useLiveQuery(listTimetables, ['timetables'], []);
+  const offPeriods = useLiveQuery(listOffPeriods, ['off_periods'], []);
   const today = toIsoDate(new Date());
   const baseDay = params.date ?? today;
 
@@ -150,14 +152,16 @@ export default function CourseFormScreen() {
       [{ ...parsed.data, id: 'preview' }],
       parsed.data.validFrom,
       parsed.data.validUntil,
+      { offPeriods: offPeriods.data ?? [] },
     ).length;
+    if (count === 0 && (offPeriods.data ?? []).length > 0) return t('courses.allInHolidays');
     return t('courses.countWeekly', {
       count,
       weekday: labels.weekday(parsed.data.weekday),
       start: parsed.data.startTime,
       end: parsed.data.endTime,
     });
-  }, [form, labels, t]);
+  }, [form, labels, offPeriods.data, t]);
 
   // Matière créée depuis le sélecteur : elle est sélectionnée au retour.
   const choose = useRef(chooseSubject);

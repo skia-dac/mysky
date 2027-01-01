@@ -642,6 +642,7 @@ create table if not exists public.habits (
   auto_study bigint not null default 0,
   position bigint not null default 0,
   tracks_body bigint not null default 0,
+  rules_history text,
   server_updated_at timestamptz not null default clock_timestamp()
 );
 alter table public.habits
@@ -662,6 +663,7 @@ alter table public.habits
   add column if not exists auto_study bigint not null default 0,
   add column if not exists position bigint not null default 0,
   add column if not exists tracks_body bigint not null default 0,
+  add column if not exists rules_history text,
   add column if not exists server_updated_at timestamptz not null default clock_timestamp();
 create index if not exists habits_sync_idx on public.habits (user_id, server_updated_at);
 alter table public.habits enable row level security;
@@ -1112,6 +1114,7 @@ create table if not exists public.work_slots (
   valid_until text,
   color_id text not null default 'blue',
   space text not null default 'work',
+  day_changes text,
   server_updated_at timestamptz not null default clock_timestamp()
 );
 alter table public.work_slots
@@ -1131,6 +1134,7 @@ alter table public.work_slots
   add column if not exists valid_until text,
   add column if not exists color_id text not null default 'blue',
   add column if not exists space text not null default 'work',
+  add column if not exists day_changes text,
   add column if not exists server_updated_at timestamptz not null default clock_timestamp();
 create index if not exists work_slots_sync_idx on public.work_slots (user_id, server_updated_at);
 alter table public.work_slots enable row level security;

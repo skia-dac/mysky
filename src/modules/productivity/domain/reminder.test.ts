@@ -66,8 +66,10 @@ describe('le rappel suit l’échéance', () => {
       repeat: 'weekly',
       reminderAt: atTime('2026-10-12', '09:00').toISOString(),
     };
-    expect(nextOccurrenceInput(item)?.reminderAt).toBeNull();
+    expect(nextOccurrenceInput(item, '2026-10-09')?.reminderAt).toBeNull();
     const ok = { ...item, reminderAt: atTime('2026-10-09', '18:00').toISOString() };
-    expect(nextOccurrenceInput(ok)?.reminderAt).toBe(atTime('2026-10-16', '18:00').toISOString());
+    expect(nextOccurrenceInput(ok, '2026-10-09')?.reminderAt).toBe(
+      atTime('2026-10-16', '18:00').toISOString(),
+    );
   });
 });

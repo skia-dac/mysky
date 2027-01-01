@@ -127,9 +127,14 @@ export function planRevisions(data: TodayData, o: RevisionPlanOptions): Revision
   for (let i = 0; i < dayCount; i++) {
     for (let n = 0; n < (wanted[i] ?? 0); n++) if (!place(i)) missing++;
   }
-  // Séances sans place : on essaie les autres jours, en partant de la fin.
-  for (let i = dayCount - 1; i >= 0 && missing > 0; i--) {
-    while (missing > 0 && place(i)) missing--;
+  // Séances sans place : chacune va au jour le moins chargé qui a encore de la place (le plus proche
+  // de l'examen à égalité), jamais toutes le même soir.
+  const load = (i: number) => blocks.filter((b) => b.date === days[i]).length;
+  const open = new Set(days.keys());
+  while (missing > 0 && open.size > 0) {
+    const i = [...open].sort((a, b) => load(a) - load(b) || b - a)[0]!;
+    if (place(i)) missing--;
+    else open.delete(i);
   }
 
   blocks.sort((a, b) =>

@@ -1,12 +1,13 @@
 import { useMemo } from 'react';
 
 import { listHabitLogs, listHabits } from '@/modules/productivity';
-import { addDaysIso, toIsoDate } from '@/shared/dates';
+import { addDaysIso } from '@/shared/dates';
 import { useLiveQuery } from '@/shared/db';
+import { useToday } from '@/shared/useNow';
 
 /** Habitudes + journal (400 jours), rechargés à chaque changement. */
 export function useHabits() {
-  const today = toIsoDate(new Date());
+  const today = useToday();
   const habits = useLiveQuery(listHabits, ['habits'], []);
   const logs = useLiveQuery(
     (db) => listHabitLogs(db, addDaysIso(today, -400), addDaysIso(today, 7)),

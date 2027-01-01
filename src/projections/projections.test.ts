@@ -187,6 +187,7 @@ it('le calendrier affiche les vacances et masque les cours suspendus (§37, §42
 describe('« Ta journée » : le fil du temps', () => {
   const base = {
     today: '2026-09-23',
+    upcomingExams: [],
     courses: [occ('11:00', '13:00', 'mkt'), occ('08:00', '09:00', 'eco')],
     events: [
       {

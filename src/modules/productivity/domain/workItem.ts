@@ -133,7 +133,7 @@ export function compareWorkItems(a: WorkItem, b: WorkItem): number {
 }
 
 /** Prochaine échéance d'une tâche répétée (le 31 → le dernier jour du mois suivant). */
-export function nextDueDate(date: IsoDate, rule: RepeatRule): IsoDate | null {
+export function nextDueDate(date: IsoDate, rule: RepeatRule, anchorDay?: number): IsoDate | null {
   switch (rule) {
     case 'none':
       return null;
@@ -143,7 +143,7 @@ export function nextDueDate(date: IsoDate, rule: RepeatRule): IsoDate | null {
       return addDaysIso(date, 7);
     case 'monthly': {
       const d = fromIsoDate(date);
-      const day = d.getDate();
+      const day = anchorDay ?? d.getDate();
       d.setDate(1);
       d.setMonth(d.getMonth() + 1);
       const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
@@ -160,9 +160,13 @@ export function nextDueDate(date: IsoDate, rule: RepeatRule): IsoDate | null {
 export function nextOccurrenceInput(
   item: WorkItem,
   today: IsoDate = toIsoDate(new Date()),
+  /** Jour du mois voulu (31), quand l'échéance a dû être ramenée au 28 ou au 30. */
+  anchorDay?: number,
 ): WorkItemInput | null {
   const from = item.dueDate ?? today;
-  const dueDate = nextDueDate(from, item.repeat);
+  let dueDate = nextDueDate(from, item.repeat, anchorDay);
+  // Terminée en retard : la suivante n'est jamais déjà en retard.
+  while (dueDate && dueDate < today) dueDate = nextDueDate(dueDate, item.repeat, anchorDay);
   if (!dueDate) return null;
   const shift = fromIsoDate(dueDate).getTime() - fromIsoDate(from).getTime();
   const reminder = item.reminderAt
@@ -218,6 +222,25 @@ export function postponedReminder(
   const next = shiftReminder(item.reminderAt, item.dueDate, dueDate);
   if (dueDate === null && next && new Date(next).getTime() <= now.getTime()) return null;
   return next;
+}
+
+/**
+ * Échéance déplacée (jour ou heure) : comme `postponedReminder`, mais le rappel ne se retrouve
+ * jamais après la nouvelle échéance. Avancée dans la journée (15:00 → 09:00), il garde le même
+ * écart (« 30 min avant ») ; s'il tombe alors dans le passé, il est retiré.
+ */
+export function rescheduledReminder(
+  item: Pick<WorkItem, 'dueDate' | 'dueTime' | 'reminderAt'>,
+  next: Pick<WorkItem, 'dueDate' | 'dueTime'>,
+  now: Date = new Date(),
+): string | null {
+  const reminder = postponedReminder(item, next.dueDate, now);
+  const due = dueMoment(next);
+  if (!reminder || !due || new Date(reminder) <= due) return reminder;
+  const before = dueMoment(item);
+  const gap = before && item.reminderAt ? before.getTime() - Date.parse(item.reminderAt) : 0;
+  const moved = new Date(due.getTime() - Math.max(0, gap));
+  return moved > now ? moved.toISOString() : null;
 }
 
 /**

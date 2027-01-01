@@ -86,14 +86,13 @@ describe('vue heures au lecteur d’écran', () => {
       BLOCK_ACTIONS.open,
       BLOCK_ACTIONS.earlier,
       BLOCK_ACTIONS.later,
-      BLOCK_ACTIONS.previousDay,
+      // Lundi : pas de veille dans cette semaine.
       BLOCK_ACTIONS.nextDay,
     ]);
     expect(block.props.accessibilityActions.map((a: { label: string }) => a.label)).toEqual([
       i18n.t('calendar.open'),
       i18n.t('calendar.moveEarlier'),
       i18n.t('calendar.moveLater'),
-      i18n.t('calendar.movePreviousDay'),
       i18n.t('calendar.moveNextDay'),
     ]);
 
@@ -162,12 +161,12 @@ describe('vue heures : toucher, repères et lâcher', () => {
     expect(StyleSheet.flatten(chip.props.style).minHeight).toBeGreaterThanOrEqual(48);
   });
 
-  const drag = (id: string, translationY: number) =>
+  const drag = (id: string, translationY: number, translationX = 0) =>
     act(async () => {
       fireGestureHandler(getByGestureTestId(id), [
         { state: State.BEGAN, translationX: 0, translationY: 0 },
-        { state: State.ACTIVE, translationX: 0, translationY },
-        { state: State.END, translationX: 0, translationY },
+        { state: State.ACTIVE, translationX, translationY },
+        { state: State.END, translationX, translationY },
       ]);
       jest.advanceTimersByTime(600);
     });
@@ -195,6 +194,14 @@ describe('vue heures : toucher, repères et lâcher', () => {
       jest.advanceTimersByTime(DROP_FALLBACK_MS + 600);
     });
     expect(offsetY()).toBeCloseTo(0, 0);
+  });
+
+  it('glissé au-delà du bord de la semaine : il reste dans la semaine affichée', async () => {
+    const { onMove } = await renderGrid([event]);
+    await drag('block-e-e-drag', 52, -200);
+    expect(onMove).toHaveBeenLastCalledWith(event, expect.objectContaining({ date: MONDAY }));
+    await drag('block-e-e-drag', 52, 2000);
+    expect(onMove).toHaveBeenLastCalledWith(event, expect.objectContaining({ date: '2026-09-27' }));
   });
 
   it('déplacement refusé : le bloc revient tout de suite', async () => {

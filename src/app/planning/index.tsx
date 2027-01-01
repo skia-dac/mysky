@@ -24,7 +24,7 @@ import {
   slotMinutes,
 } from '@/modules/productivity';
 import { useAgendaData, workWeek } from '@/projections';
-import { addDaysIso, startOfWeekOn, toIsoDate, weekdayOrder } from '@/shared/dates';
+import { addDaysIso, startOfWeekOn, weekdayOrder } from '@/shared/dates';
 import { useDb, useLiveQuery } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
 import { formatDuration } from '@/shared/format';
@@ -50,6 +50,7 @@ import {
   showToast,
   showUndoToast,
 } from '@/shared/ui';
+import { useToday } from '@/shared/useNow';
 
 /**
  * « Mon planning » : la semaine type (créneaux fixes, chaque semaine ou semaine A / B), la
@@ -62,7 +63,7 @@ export default function PlanningScreen() {
   const { spacing } = useTheme();
   const weekStart = useWeekStart();
   const spaces = useSpaces();
-  const today = toIsoDate(new Date());
+  const today = useToday();
   const thisWeek = startOfWeekOn(today, weekStart);
   // Les créneaux sont communs à Pro et Perso : on les montre tous, sans choisir d'espace.
   const slots = useLiveQuery(listSlots, ['work_slots'], []);

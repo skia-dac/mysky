@@ -1,7 +1,7 @@
 import { createCourse, createExam, createSubject } from '@/modules/academic';
 import { createTransaction } from '@/modules/finance';
 import { setActiveSpaces } from '@/modules/identity';
-import { createNote, createWorkItem } from '@/modules/productivity';
+import { createNote, createWorkItem, listNoteSummaries } from '@/modules/productivity';
 import type { Db } from '@/shared/db';
 import { createTestDb } from '@/test/memoryDb';
 
@@ -70,4 +70,31 @@ it('trouve les opérations d’argent par leur note, seulement si l’espace Per
   const hidden = await searchAll(db, 'pizza');
   expect(hidden.transactions).toEqual([]);
   expect(countResults(hidden)).toBe(0);
+});
+
+it('trouve avec ou sans accents, en majuscules comme en minuscules, partout', async () => {
+  const subjectId = await createSubject(db, {
+    name: 'Économie',
+    teacher: 'Mme Lefèvre',
+    colorId: 'teal',
+  });
+  await createNote(db, { title: 'Révisions', content: 'Le Cœur du marché, c’est l’offre' });
+  // Accent écrit à part (texte collé depuis un Mac).
+  await createNote(db, { title: 'De\u0301mocratie', content: '' });
+  await createWorkItem(db, 'task', {
+    title: 'RÉSUMÉ',
+    priority: 'normal',
+    status: 'todo',
+    subjectId,
+  });
+  const count = async (q: string) => countResults(await searchAll(db, q));
+  expect((await searchAll(db, 'economie')).subjects).toHaveLength(1);
+  expect((await searchAll(db, 'ÉCONOMIE')).subjects).toHaveLength(1);
+  expect((await searchAll(db, 'lefevre')).subjects).toHaveLength(1);
+  expect(await count('coeur')).toBe(1);
+  expect(await count("c'est")).toBe(1);
+  expect(await count('démocratie')).toBe(1);
+  expect((await searchAll(db, 'resume')).tasks).toHaveLength(1);
+  expect(await listNoteSummaries(db, 'revisions')).toHaveLength(1);
+  expect(await count('marchand')).toBe(0);
 });

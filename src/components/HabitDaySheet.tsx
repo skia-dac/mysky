@@ -111,6 +111,8 @@ function DayForm({
           ? 'done'
           : null;
   const [choice, setChoice] = useState<Choice | null>(initial);
+  /** « Fait » a été touché : sinon une journée à moitié faite (3 verres sur 8) le reste. */
+  const [touched, setTouched] = useState(false);
   const [reasonCode, setReasonCode] = useState<MissReason | null>(log?.reasonCode ?? null);
   const [reason, setReason] = useState(log?.reason ?? '');
   const [duration, setDuration] = useState<number | null>(log?.durationMinutes ?? null);
@@ -118,7 +120,7 @@ function DayForm({
   const save = async () => {
     try {
       if (choice === 'done') {
-        await setHabitDone(db, habit.id, date, true);
+        if (touched || log?.status !== 'done') await setHabitDone(db, habit.id, date, true);
         // Durée facultative : on ne l'écrit que si elle a changé.
         if (duration !== (log?.durationMinutes ?? null))
           await setHabitDuration(db, habit.id, date, duration);
@@ -151,7 +153,10 @@ function DayForm({
       <Tappable
         accessibilityRole="button"
         accessibilityState={{ selected: on }}
-        onPress={() => setChoice(value)}
+        onPress={() => {
+          setChoice(value);
+          setTouched(true);
+        }}
         style={{
           flex: 1,
           minHeight: minTouchSize + 4,

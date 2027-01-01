@@ -8,6 +8,7 @@ import {
 } from '@/modules/academic';
 import {
   getActiveStudySession,
+  listCompletionTimes,
   listHabitLogs,
   listHabits,
   listMoodLogs,
@@ -20,6 +21,7 @@ import {
 } from '@/modules/productivity';
 import { getActiveSpaces, getRotationAnchor, getWeekStart } from '@/modules/identity';
 import { DUE_MATCH_DAYS, listDuePayments, listRecurring } from '@/modules/finance';
+import { useToday } from '@/shared/useNow';
 import { addDaysIso, toIsoDate, type IsoDate } from '@/shared/dates';
 import { settingTable, useSharedLiveQuery, type Db, type LiveResult } from '@/shared/db';
 import type { ActiveSpaces } from '@/shared/spaces';
@@ -100,12 +102,16 @@ const loadCourses = async (db: Db) => {
   return { series, exceptions, offPeriods };
 };
 
+/** Jours lus en arrière pour les séries (habitudes, jours actifs). */
+const STREAK_DAYS = 400;
+
 const loadWork = async (db: Db, from: IsoDate) => {
-  const [tasks, assignments] = await Promise.all([
+  const [tasks, assignments, doneAt] = await Promise.all([
     listWorkItemsSince(db, 'task', from),
     listWorkItemsSince(db, 'assignment', from),
+    listCompletionTimes(db, addDaysIso(toIsoDate(new Date()), -STREAK_DAYS)),
   ]);
-  return [...tasks, ...assignments];
+  return { items: [...tasks, ...assignments], doneAt };
 };
 
 // Créneaux fixes du planning : séances calculées (jamais enregistrées), vues comme des
@@ -123,7 +129,7 @@ const loadHabits = async (db: Db) => {
   const today = toIsoDate(new Date());
   const [habits, habitLogs] = await Promise.all([
     listHabits(db),
-    listHabitLogs(db, addDaysIso(today, -400), addDaysIso(today, 7)),
+    listHabitLogs(db, addDaysIso(today, -STREAK_DAYS), addDaysIso(today, 7)),
   ]);
   return { habits, habitLogs };
 };
@@ -149,7 +155,7 @@ const loadMoney = async (db: Db) => {
 type Parts = {
   courses: Awaited<ReturnType<typeof loadCourses>>;
   exams: TodayData['exams'];
-  work: TodayData['work'];
+  work: Awaited<ReturnType<typeof loadWork>>;
   events: readonly PersonalEvent[];
   slotEvents: readonly PersonalEvent[];
   studySession: TodayData['studySession'];
@@ -163,7 +169,8 @@ function combine(p: Parts): TodayData {
   return {
     ...p.courses,
     exams: p.exams,
-    work: p.work,
+    work: p.work.items,
+    doneAt: p.work.doneAt,
     events: [...p.events, ...p.slotEvents].sort(
       (a, b) =>
         a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? ''),
@@ -236,7 +243,7 @@ export function useAgendaData(
   options: { allSpaces?: boolean; range?: { from: IsoDate; to: IsoDate } } = {},
 ): LiveResult<TodayData> {
   const all = options.allSpaces === true;
-  const today = toIsoDate(new Date());
+  const today = useToday();
   const { from, to } = agendaWindow(today, options.range);
 
   const courses = useSharedLiveQuery('agenda:courses', loadCourses, coursesTables, fg);

@@ -101,6 +101,35 @@ La fonction accepte les deux : elle prend la clé secrète nommée **`default`**
 
 Source : <https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys>.
 
+### Effacer les captures de plus de 12 mois
+
+La politique de confidentialité promet 12 mois au plus pour les captures jointes à « Donner mon
+avis ». La fonction `purge-feedback` les efface ; Supabase l'appelle chaque nuit.
+
+1. Invente un long mot de passe au hasard (40 caractères), utilisé seulement ici, puis dans PowerShell :
+
+```powershell
+npx supabase secrets set PURGE_SECRET=TON_SECRET --project-ref TON_REF_DE_PROJET
+npx supabase functions deploy purge-feedback --no-verify-jwt --project-ref TON_REF_DE_PROJET
+```
+
+   `--no-verify-jwt` est voulu : ce n'est pas un utilisateur qui appelle, c'est le secret qui protège.
+
+2. Dans **Integrations**, active **Cron** et **pg_net**. Puis, dans le **SQL Editor** :
+
+```sql
+select vault.create_secret('TON_SECRET', 'mysky_purge');
+select cron.schedule('mysky-purge-feedback', '15 3 * * *', $$
+  select net.http_post(
+    url := 'https://TON_REF_DE_PROJET.supabase.co/functions/v1/purge-feedback',
+    headers := jsonb_build_object('x-purge-secret',
+      (select decrypted_secret from vault.decrypted_secrets where name = 'mysky_purge'))
+  );
+$$);
+```
+
+3. Le lendemain, **Edge Functions › purge-feedback › Logs** doit montrer un appel avec la réponse 200.
+
 ## 4. Activer la connexion par e-mail et les adresses de retour
 
 ### 4.1 E-mail

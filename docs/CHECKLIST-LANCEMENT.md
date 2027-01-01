@@ -49,6 +49,7 @@ La politique dit seulement que la loi « encadre » ces transferts. Elle n'affir
 
 ## Icône de MySky (bloquant)
 
+- [ ] La fonction `purge-feedback` est déployée et sa tâche Cron répond 200 (GUIDE-SUPABASE, étape 3).
 - [ ] **Les images actuelles sont celles du modèle d'Expo**, pas celles de MySky : `assets/icon.png`, `splash-icon.png`, `android-icon-foreground.png`, `android-icon-background.png`, `android-icon-monochrome.png` et `favicon.png`. Remplace-les par ton logo, aux mêmes tailles.
 - [ ] Refais ensuite `store/fr/icon-512.png` et `store/en/icon-512.png` (512 × 512) à partir de la nouvelle icône.
 - [ ] `node scripts/check-store.mjs --release` réussit. Il échoue tant que l'icône d'Expo est là.

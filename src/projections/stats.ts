@@ -1,10 +1,5 @@
 import { occurrencesInRange } from '@/modules/academic';
-import {
-  doneInWeek,
-  expectedPerWeek,
-  studyTotals,
-  type StudySession,
-} from '@/modules/productivity';
+import { doneInWeek, expectedInWeek, studyTotals, type StudySession } from '@/modules/productivity';
 import { addDaysIso, daysBetween, timeToMinutes, toIsoDate, type IsoDate } from '@/shared/dates';
 
 import type { TodayData } from './today';
@@ -71,6 +66,7 @@ export function weekStats(
   });
 
   const activeDays = new Set<IsoDate>(doneDays);
+  for (const at of data.doneAt ?? []) activeDays.add(dayOf(at));
   for (const l of data.habitLogs ?? [])
     if (l.status === 'done' && l.count > 0) activeDays.add(l.date);
   for (const s of sessions) {
@@ -87,8 +83,10 @@ export function weekStats(
   let habitsDone = 0;
   let habitsExpected = 0;
   for (const h of data.habits ?? []) {
-    habitsExpected += expectedPerWeek(h);
-    habitsDone += Math.min(expectedPerWeek(h), doneInWeek(h, data.habitLogs ?? [], from));
+    // Même règle que l'écran Habitudes : ni jours d'avant la création, ni jours excusés.
+    const expected = expectedInWeek(h, data.habitLogs ?? [], from);
+    habitsExpected += expected;
+    habitsDone += Math.min(expected, doneInWeek(h, data.habitLogs ?? [], from));
   }
 
   return {

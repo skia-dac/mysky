@@ -1,4 +1,4 @@
-import { dayState, logOn, type Habit, type HabitLog } from '@/modules/productivity';
+import { dayState, logOn, rulesOn, type Habit, type HabitLog } from '@/modules/productivity';
 import { addDaysIso, startOfWeekOn, type IsoDate } from '@/shared/dates';
 
 /**
@@ -34,7 +34,8 @@ export function habitLevel(
       return 4;
     case 'partial': {
       const log = logOn(logs, habit.id, day);
-      const ratio = habit.target > 0 ? (log?.count ?? 0) / habit.target : 0;
+      const { target } = rulesOn(habit, day);
+      const ratio = target > 0 ? (log?.count ?? 0) / target : 0;
       return ratio >= 0.66 ? 3 : ratio >= 0.33 ? 2 : 1;
     }
     case 'missed':

@@ -23,6 +23,7 @@ import type { Recurring, Transaction } from '@/modules/finance';
 import {
   addDaysIso,
   atTime,
+  minutesToTime,
   timeToMinutes,
   toIsoDate,
   type IsoDate,
@@ -59,6 +60,8 @@ export type TodayData = {
   offPeriods?: readonly OffPeriod[];
   exams: readonly Exam[];
   work: readonly WorkItem[];
+  /** Tâches et devoirs terminés depuis 400 jours : instants seulement (série de jours actifs). */
+  doneAt?: readonly string[];
   events: readonly PersonalEvent[];
   /** Session de révision en cours (minuteur), s'il y en a une. */
   studySession?: StudySession | null;
@@ -132,7 +135,8 @@ export type DayEntry =
   | { kind: 'course'; key: string; start: Time; end: Time; occurrence: Occurrence }
   | { kind: 'revision'; key: string; start: Time; end: Time; block: RevisionBlock }
   | { kind: 'event'; key: string; start: Time | null; end: Time | null; event: PersonalEvent }
-  | { kind: 'work'; key: string; start: Time; end: null; item: WorkItem };
+  | { kind: 'work'; key: string; start: Time; end: null; item: WorkItem }
+  | { kind: 'exam'; key: string; start: Time | null; end: Time | null; exam: Exam };
 
 export type DayLine = {
   /** Événements sans heure (toute la journée), affichés avant le fil. */
@@ -145,11 +149,11 @@ export type DayLine = {
 };
 
 /**
- * Le fil de la journée (§7) : cours (non annulés), séances de révision prévues, événements et
+ * Le fil de la journée (§7) : cours (non annulés), examens du jour, séances de révision prévues, événements et
  * tâches avec une heure limite, triés par heure. Les tâches sans heure restent dans « À faire ».
  */
 export function buildDayLine(
-  view: Pick<TodayView, 'today' | 'courses' | 'events' | 'overdue' | 'dueToday'>,
+  view: Pick<TodayView, 'today' | 'courses' | 'events' | 'overdue' | 'dueToday' | 'upcomingExams'>,
   revisionBlocks: readonly RevisionBlock[],
   now: Date,
 ): DayLine {
@@ -165,6 +169,20 @@ export function buildDayLine(
       end: o.endTime,
       occurrence: o,
     });
+  }
+  for (const { exam } of view.upcomingExams) {
+    if (exam.date !== view.today) continue;
+    const entry: DayEntry = {
+      kind: 'exam',
+      key: `exam-${exam.id}`,
+      start: exam.time,
+      end:
+        exam.time && exam.durationMinutes
+          ? minutesToTime(Math.min(24 * 60 - 1, timeToMinutes(exam.time) + exam.durationMinutes))
+          : null,
+      exam,
+    };
+    (exam.time ? timed : allDay).push(entry);
   }
   for (const b of revisionBlocks) {
     if (b.date !== view.today || b.status === 'skipped') continue;

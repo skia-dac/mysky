@@ -242,6 +242,7 @@ export function WeekHoursGrid({ weekStart, today, days, subjects, onOpen, onMove
                   key={key}
                   block={b}
                   day={day}
+                  col={col}
                   left={col * colWidth + (b.lane * colWidth) / b.lanes}
                   width={colWidth / b.lanes - 2}
                   top={((b.start - hours.from * 60) / 60) * HOUR_HEIGHT}
@@ -312,6 +313,8 @@ export function accessibleMove(
 type BlockProps = {
   block: TimedBlock;
   day: IsoDate;
+  /** Colonne du jour (0 à 6) : on ne sort pas de la semaine affichée. */
+  col: number;
   left: number;
   width: number;
   top: number;
@@ -388,8 +391,10 @@ function Block(p: BlockProps) {
       ? [
           { name: BLOCK_ACTIONS.earlier, label: t('calendar.moveEarlier') },
           { name: BLOCK_ACTIONS.later, label: t('calendar.moveLater') },
-          { name: BLOCK_ACTIONS.previousDay, label: t('calendar.movePreviousDay') },
-          { name: BLOCK_ACTIONS.nextDay, label: t('calendar.moveNextDay') },
+          ...(p.col > 0
+            ? [{ name: BLOCK_ACTIONS.previousDay, label: t('calendar.movePreviousDay') }]
+            : []),
+          ...(p.col < 6 ? [{ name: BLOCK_ACTIONS.nextDay, label: t('calendar.moveNextDay') }] : []),
         ]
       : []),
   ];
@@ -408,7 +413,7 @@ function Block(p: BlockProps) {
 
   const drop = (dx: number, dy: number) => {
     setLabel(null);
-    const dayDelta = Math.round(dx / p.colWidth);
+    const dayDelta = Math.min(6 - p.col, Math.max(-p.col, Math.round(dx / p.colWidth)));
     const minuteDelta = (dy / HOUR_HEIGHT) * 60;
     const to = moveTarget(p.block, p.day, dayDelta, minuteDelta);
     const same = dayDelta === 0 && to.startTime === minutesToTime(p.block.start);
@@ -452,7 +457,7 @@ function Block(p: BlockProps) {
       if (!success) return;
       dropped.set(1);
       // Le bloc se cale sur la case visée (jour, quart d'heure) et y reste.
-      const days = Math.round(e.translationX / p.colWidth);
+      const days = Math.min(6 - p.col, Math.max(-p.col, Math.round(e.translationX / p.colWidth)));
       const minutes =
         Math.round(((e.translationY / HOUR_HEIGHT) * 60) / SNAP_MINUTES) * SNAP_MINUTES;
       tx.set(withSpring(days * p.colWidth));

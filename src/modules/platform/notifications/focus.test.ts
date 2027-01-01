@@ -86,7 +86,7 @@ describe('mode focus', () => {
     expect(plan.find((r) => r.id === 'study:st1')?.fireAt).toEqual(new Date(2026, 8, 23, 8, 20));
   });
 
-  it('pendant un cours : le rappel est retiré, la fin de cours reste', () => {
+  it('pendant un cours : le rappel attend la fin du cours', () => {
     const plan = planReminders(
       data,
       { ...defaultNotificationPreferences, focusDuringCourses: true, focusDuringStudy: false },
@@ -94,12 +94,12 @@ describe('mode focus', () => {
       names,
     );
     const ids = plan.map((r) => r.id);
-    expect(ids).not.toContain('work:task:w1');
-    expect(ids).toContain('work:task:w2');
+    expect(plan.find((r) => r.id === 'work:task:w1')?.fireAt).toEqual(new Date(2026, 8, 23, 11, 0));
+    expect(plan.find((r) => r.id === 'work:task:w2')?.fireAt).toEqual(new Date(2026, 8, 23, 8, 10));
     expect(ids).toContain('end:c1:2026-09-23');
   });
 
-  it('pendant une session de révision : le rappel est retiré, la fin de session reste', () => {
+  it('pendant une session de révision : le rappel attend la fin de la session', () => {
     const plan = planReminders(
       data,
       { ...defaultNotificationPreferences, focusDuringCourses: false, focusDuringStudy: true },
@@ -107,8 +107,29 @@ describe('mode focus', () => {
       names,
     );
     const ids = plan.map((r) => r.id);
-    expect(ids).not.toContain('work:task:w2');
-    expect(ids).toContain('work:task:w1');
+    expect(plan.find((r) => r.id === 'work:task:w2')?.fireAt).toEqual(new Date(2026, 8, 23, 8, 20));
+    expect(plan.find((r) => r.id === 'work:task:w1')?.fireAt).toEqual(new Date(2026, 8, 23, 10, 0));
     expect(ids).toContain('study:st1');
+  });
+
+  it('cours juste après le focus : annoncé 5 minutes avant, jamais perdu', () => {
+    const second = { ...data.series[0]!, id: 'c2', startTime: '11:00', endTime: '12:00' };
+    const plan = planReminders(
+      {
+        ...data,
+        series: [...data.series, second],
+        // Révision jusqu'à 9 h : le rappel du cours de 9 h (8 h 45) tombe dedans.
+        studySession: { ...data.studySession!, plannedMinutes: 65 },
+      },
+      { ...defaultNotificationPreferences, focusDuringCourses: true, focusDuringStudy: true },
+      now,
+      names,
+    );
+    const of = (id: string) => plan.find((r) => r.id === id);
+    expect(of('course:c1:2026-09-23')?.fireAt).toEqual(new Date(2026, 8, 23, 8, 55));
+    expect(of('course:c2:2026-09-23')).toMatchObject({
+      fireAt: new Date(2026, 8, 23, 10, 55),
+      body: { params: { minutes: 5 } },
+    });
   });
 });

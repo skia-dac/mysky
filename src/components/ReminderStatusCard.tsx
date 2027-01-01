@@ -9,7 +9,9 @@ import {
 } from '@/hooks/useNotificationPermission';
 import type { NotificationPreferences } from '@/modules/identity';
 import {
+  EXACT_ALARM_CHOICE,
   getReminderRunStatus,
+  openExactAlarmSettings,
   REMINDER_STATUS_KEY,
   reminderStatusView,
   remindersPaused,
@@ -119,6 +121,17 @@ export function ReminderStatusCard({ prefs }: { prefs: NotificationPreferences }
             ) : null}
           </View>
         </View>
+        {EXACT_ALARM_CHOICE && (view.kind === 'active' || view.kind === 'none') ? (
+          <View style={{ gap: spacing.xxs }}>
+            <AppText variant="caption" color="muted">
+              {t('settings.reminderStatus.exactHint')}
+            </AppText>
+            <TextButton
+              label={t('settings.reminderStatus.exactOpen')}
+              onPress={openExactAlarmSettings}
+            />
+          </View>
+        ) : null}
         {view.kind === 'undetermined' ? (
           <Button
             label={t('settings.allow')}

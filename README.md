@@ -82,7 +82,7 @@ src/
     db/                base locale (SQLite), 17 migrations, écritures + file de synchronisation, requêtes vivantes
     errors/            erreurs et messages compréhensibles
     ui/                composants de base (texte, écran, bouton, champs, état vide)
-supabase/              schéma serveur (généré, vérifié par `npm run test:server`) et fonction delete-account
+supabase/              schéma serveur (généré, vérifié par `npm run test:server`) et fonctions delete-account, purge-feedback
 ```
 
 ## Changer une couleur

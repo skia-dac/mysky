@@ -76,3 +76,22 @@ describe('cache de confidentialité', () => {
     expect(cover()).toBeNull();
   });
 });
+
+it('iPhone : l’écran verrouillé est dans la fenêtre du dessus, pas dans un Modal', async () => {
+  await setAppLockEnabled(mockDb, true);
+  // Déverrouillage refusé : l'écran reste.
+  jest.mocked(LocalAuthentication.authenticateAsync).mockResolvedValue({
+    success: false,
+    error: 'user_cancel',
+  });
+  await render(<LockGate />);
+  await flush();
+  await go('background');
+  jest.advanceTimersByTime(60_000);
+  await go('active');
+  await flush();
+  const tree = JSON.stringify(screen.toJSON());
+  expect(screen.getByTestId('lock-screen')).toBeTruthy();
+  expect(tree).not.toContain('"Modal"');
+  expect(tree).toContain('FullWindowOverlay');
+});

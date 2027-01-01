@@ -250,6 +250,21 @@ function Row({
       href = eventHref(e);
       break;
     }
+    case 'exam': {
+      const e = entry.exam;
+      const s = subjects.get(e.subjectId);
+      title = [t('calendarItem.exam'), e.title ?? s?.name].filter(Boolean).join(' · ');
+      detail = [
+        entry.start ? (entry.end ? `${entry.start} – ${entry.end}` : null) : t('dayline.allDay'),
+        e.title ? s?.name : null,
+        e.room,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      dot = colors.danger;
+      href = { pathname: '/exams/[id]', params: { id: e.id } };
+      break;
+    }
     case 'work': {
       const w = entry.item;
       const s = w.subjectId ? subjects.get(w.subjectId) : undefined;

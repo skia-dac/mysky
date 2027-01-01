@@ -19,6 +19,7 @@ export {
   refreshNotificationsInBackground,
 } from './notifications/backgroundTask';
 export type { PlannedReminder, ReminderAction } from './notifications/plan';
+export { EXACT_ALARM_CHOICE, openExactAlarmSettings } from './notifications/exactAlarm';
 export { routeForResponse } from './notifications/route';
 export {
   ensurePermission,

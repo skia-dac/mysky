@@ -13,6 +13,7 @@ import {
   type RecurringRow,
   type TransactionRow,
 } from './rows';
+import { textMatch } from '@/shared/textSearch';
 
 const ALIVE = 'deleted_at IS NULL';
 
@@ -173,10 +174,10 @@ export async function getLoan(db: Db, id: string) {
 }
 
 export async function searchTransactions(db: Db, query: string) {
-  const q = `%${query.trim().replace(/[%_\\]/g, '')}%`;
+  const match = textMatch(['note'], query);
   const rows = await db.getAllAsync<TransactionRow>(
-    `SELECT * FROM money_transactions WHERE ${ALIVE} AND note LIKE ? ORDER BY date DESC LIMIT 20`,
-    [q],
+    `SELECT * FROM money_transactions WHERE ${ALIVE} AND ${match.sql} ORDER BY date DESC LIMIT 20`,
+    match.params,
   );
   return rows.map(toTransaction);
 }

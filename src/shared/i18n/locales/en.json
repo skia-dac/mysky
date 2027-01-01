@@ -279,7 +279,7 @@
     "delete": "Delete subject",
     "deleteTitle": "Delete “{{name}}”?",
     "deleteNothing": "This subject has no linked content.",
-    "deleteUsage": "It contains: {{courses}} class(es), {{exams}} exam(s), {{notes}} note(s) and {{tasks}} task(s).\n\nIts classes and exams will be deleted. What should happen to its notes and tasks?",
+    "deleteUsage": "It contains: {{courses}} class(es), {{exams}} exam(s), {{notes}} note(s), {{tasks}} task(s) and {{revisions}} revision session(s).\n\nIts classes and exams will be deleted. What should happen to the rest?",
     "keepWork": "Keep them (no subject)",
     "deleteAll": "Delete everything",
     "courses": "Classes",
@@ -413,7 +413,8 @@
     "detailTitle": "Class",
     "every": "Every {{weekday}}",
     "editSeriesHint": "Changes apply to all sessions of this class.",
-    "notesTitle": "Notes for this class"
+    "notesTitle": "Notes for this class",
+    "allInHolidays": "Warning: every class falls during holidays when classes are suspended. They will not be shown."
   },
   "work": {
     "reminderPast": "Reminder (passed)",
@@ -475,7 +476,12 @@
     "detailTitle": "Exam",
     "when": "Date and time",
     "durationLabel": "Duration",
-    "timetable": "Exam session"
+    "timetable": "Exam session",
+    "lateRevisionsTitle": "Delete the extra revision sessions?",
+    "lateRevisionsMessage_one": "{{count}} planned revision session now falls on the exam day or after it.",
+    "lateRevisionsMessage_other": "{{count}} planned revision sessions now fall on the exam day or after it.",
+    "lateRevisionsDelete": "Delete them",
+    "lateRevisionsKeep": "Keep them"
   },
   "events": {
     "new": "New appointment",
@@ -664,7 +670,9 @@
       "deniedHint": "Only your phone settings can turn them back on.",
       "undetermined": "Notifications not allowed yet: your reminders won’t ring",
       "openSettings": "Open settings",
-      "updatedAt": "Updated {{date}}"
+      "updatedAt": "Updated {{date}}",
+      "exactHint": "Are your reminders late? Allow MySky in the phone’s “Alarms & reminders”.",
+      "exactOpen": "Open “Alarms & reminders”"
     }
   },
   "reminder": {
@@ -869,9 +877,9 @@
   "focus": {
     "title": "Focus mode",
     "duringCourses": "Quiet during classes",
-    "duringCoursesHint": "No reminders during a class (except “End of class”)",
+    "duringCoursesHint": "Reminders wait until the class ends (or 5 min before anything that starts sooner)",
     "duringStudy": "Quiet during a study session",
-    "duringStudyHint": "No reminders while the timer runs"
+    "duringStudyHint": "Reminders wait until the timer ends (or 5 min before anything that starts sooner)"
   },
   "lock": {
     "section": "Privacy",
@@ -887,8 +895,6 @@
     "nextCourse": "Next class",
     "noCourse": "No classes today",
     "ongoing": "In progress",
-    "inMinutes": "in {{count}} min",
-    "inHours": "in {{hours}} h {{minutes}}",
     "today": "Today",
     "tasks": "To do",
     "noTask": "Nothing to do, enjoy!",
@@ -932,7 +938,8 @@
     "progress": "Progress",
     "progressAll": "My habits",
     "progressSummary": "{{count}} d done this month",
-    "lastGradeLine": "Latest: {{value}}/20 · {{title}}"
+    "lastGradeLine": "Latest: {{value}}/20 · {{title}}",
+    "startsAt": "Starts at {{time}}"
   },
   "habits": {
     "title": "My habits",
@@ -1925,8 +1932,8 @@
     "copyDone_one": "{{count}} appointment copied",
     "copyDone_other": "{{count}} appointments copied",
     "copyNothing": "Nothing to copy",
-    "slotMoveTitle": "Fixed slot",
-    "slotMoveMessage": "It comes back every week: change its times in “My planner”.",
+    "slotMoveTitle": "End of a night shift",
+    "slotMoveMessage": "Move its start instead, on the day before: the end will follow.",
     "addMenu": "Add to planning",
     "slotOption": "Fixed slot",
     "slotOptionHint": "Repeats every week (or week A / B)",
@@ -1935,7 +1942,14 @@
     "copyNothingDetail": "Last week has no new appointments.",
     "copyDoneDetail": "From last week",
     "copyConfirmTitle": "Copy last week?",
-    "copyConfirmButton": "Copy"
+    "copyConfirmButton": "Copy",
+    "moveDayTitle": "Move this session?",
+    "oneDayTitle": "One day only",
+    "oneDayHint": "Other weeks do not change. To move one day, drag the session in the calendar (week view).",
+    "cancelDay": "Cancel this day only",
+    "restoreDay": "Put it back as usual",
+    "dayCancelled": "{{date}}: cancelled",
+    "dayMoved": "{{date}}: moved to {{to}} at {{time}}"
   },
   "bodyProgress": {
     "title": "My physical progress",

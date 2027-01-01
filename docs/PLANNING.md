@@ -1,6 +1,13 @@
 # Planning — MySky (student organisation app, Expo, Android + iOS)
 
-Status: **planning phase**. Nothing below is implemented yet.
+Status (1 Jan 2027): **implemented, before launch**. Sections 1 and 2 are the original assessment, kept to explain the choices; from section 3 on, the document describes the app as built. What is left before the stores is in `docs/STANDARD-LANCEMENT.md` and `docs/CHECKLIST-LANCEMENT.md`.
+
+Rules shared by the whole app, in one place each:
+- **Text search**: `src/shared/textSearch.ts` (accents and capitals ignored, same rule for every list and the global search).
+- **Current day on screen**: `useNow` / `useToday` in `src/shared/useNow.ts`; a screen left open moves to the new day at midnight.
+- **Week statistics** (Statistics screen, "Week" widget): `src/projections/stats.ts`. **Habit rules**: `productivity/domain/habit.ts`.
+- **Widgets**: `platform/widgets/load.ts` builds 8 days ahead, for the app and for the daily background task. Nothing is computed on Android when no widget is installed.
+- **Focus mode** delays reminders until the class or the timer ends; it never drops them.
 Reference documents:
 - Features: MVP functional specification (to be stored as `docs/SPEC.md`).
 - Architecture: *Architecture MVP — Application mobile d'organisation étudiante* (29 Aug 2026): **Mobile Offline-First + Backend Modular Monolith**. This plan applies it to a concrete stack. When they disagree, the architecture document wins.
@@ -116,7 +123,7 @@ src/components/               # shared rows, cards, sheets, gates (AccountGate, 
 src/shared/                   # db, theme (colors.ts = every colour), i18n (fr/en), ui kit, errors, logger, validation, dates, spaces
 supabase/
   migrations/20260924000000_mysky.sql   one file, generated from the phone's schema (`npm run test:server` checks it)
-  functions/delete-account
+  functions/delete-account, functions/purge-feedback
 ```
 
 Module rule: code imports another module only through its `index.ts`. ESLint (`no-restricted-imports`, `import/no-cycle`) enforces it.

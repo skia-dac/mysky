@@ -16,7 +16,7 @@ import {
   useAgendaData,
   type ProposedBlock,
 } from '@/projections';
-import { toIsoDate, toTime } from '@/shared/dates';
+import { toTime } from '@/shared/dates';
 import { useDb, useLiveQuery } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
 import { formatShortDate } from '@/shared/format';
@@ -35,6 +35,7 @@ import {
   Tappable,
 } from '@/shared/ui';
 import { saveRevisionPlan } from '@/workflows';
+import { useToday } from '@/shared/useNow';
 
 const SESSION_CHOICES = [2, 3, 4, 5, 6, 8, 10] as const;
 const MINUTE_CHOICES = [30, 45, 60, 90, 120] as const;
@@ -61,7 +62,7 @@ export default function RevisionPlanScreen() {
   const { byId } = useSubjects();
   const exam = useLiveQuery((d) => getExam(d, examId), ['exams'], [examId]);
   const agenda = useAgendaData({ allSpaces: true });
-  const today = toIsoDate(new Date());
+  const today = useToday();
 
   // Réglages choisis par l'étudiant ; sinon valeurs proposées selon le temps avant l'examen.
   const [chosen, setChosen] = useState<Partial<Options>>({});
