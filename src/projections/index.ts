@@ -54,7 +54,7 @@ export type { HabitMoodInsight, MoodInsights } from './mood';
 export {
   dueKey,
   groupDue,
-  LATE_PERIODS,
+  latePeriods,
   moneyHero,
   moneyOverview,
   openLoans,

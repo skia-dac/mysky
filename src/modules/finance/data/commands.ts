@@ -1,4 +1,4 @@
-import { addDaysIso, type IsoDate } from '@/shared/dates';
+import { addDaysIso, toIsoDate, type IsoDate } from '@/shared/dates';
 import { write, type Db, type EntityWriter, type Values } from '@/shared/db';
 import { AppError } from '@/shared/errors';
 import { parseInput, ValidationError } from '@/shared/validation';
@@ -52,11 +52,65 @@ async function assertRepaymentFits(w: EntityWriter, values: Values, exceptId: st
     throw new ValidationError({ amountMinor: 'money.repayTooMuch' });
 }
 
+type Link = { goal_id: string | null; loan_id: string | null };
+
+/** Ce qui reste sur un objectif ou un prêt, après toutes ses opérations. */
+async function linkedNet(w: EntityWriter, column: 'goal_id' | 'loan_id', id: string) {
+  const row = await w.db.getFirstAsync<{ net: number | null }>(
+    `SELECT SUM(CASE WHEN kind IN ('saving', 'lend', 'borrow') THEN amount_minor
+                     WHEN kind IN ('saving_back', 'lend_back', 'borrow_back') THEN -amount_minor
+                     ELSE 0 END) AS net
+     FROM money_transactions WHERE ${ALIVE} AND ${column} = ?`,
+    [id],
+  );
+  return row?.net ?? 0;
+}
+
+/**
+ * Fait `change`, puis refuse (rien n'est enregistré) si on aurait alors repris plus que ce qui est
+ * mis de côté sur l'objectif, ou plus remboursé que prêté : ce serait de l'argent qui n'existe pas.
+ * Un solde déjà négatif (deux téléphones hors ligne) peut toujours être corrigé vers le haut.
+ */
+async function keepingLinksPositive<T>(
+  w: EntityWriter,
+  links: readonly (Link | null)[],
+  change: () => Promise<T>,
+): Promise<T> {
+  const goals = [...new Set(links.map((l) => l?.goal_id).filter((id) => !!id))] as string[];
+  const loans = [...new Set(links.map((l) => l?.loan_id).filter((id) => !!id))] as string[];
+  const before = new Map<string, number>();
+  for (const id of goals) before.set(id, await linkedNet(w, 'goal_id', id));
+  for (const id of loans) before.set(id, await linkedNet(w, 'loan_id', id));
+  const result = await change();
+  for (const id of goals) {
+    const net = await linkedNet(w, 'goal_id', id);
+    if (net < 0 && net < before.get(id)!)
+      throw new ValidationError({ amountMinor: 'money.takeBackTooMuch' });
+  }
+  for (const id of loans) {
+    const net = await linkedNet(w, 'loan_id', id);
+    if (net < 0 && net < before.get(id)!)
+      throw new ValidationError({ amountMinor: 'money.repayTooMuch' });
+  }
+  return result;
+}
+
+const linkOf = (values: Values): Link => ({
+  goal_id: values.goal_id as string | null,
+  loan_id: values.loan_id as string | null,
+});
+
+const savedLink = (w: EntityWriter, id: string) =>
+  w.db.getFirstAsync<Link>(
+    `SELECT goal_id, loan_id FROM money_transactions WHERE id = ? AND ${ALIVE}`,
+    [id],
+  );
+
 export async function createTransaction(db: Db, input: TransactionInput): Promise<string> {
   const values = transactionValues(input);
   return write(db, async (w) => {
     await assertRepaymentFits(w, values, null);
-    return w.insert('money_transactions', values);
+    return keepingLinksPositive(w, [linkOf(values)], () => w.insert('money_transactions', values));
   });
 }
 
@@ -64,12 +118,16 @@ export async function updateTransaction(db: Db, id: string, input: TransactionIn
   const values = transactionValues(input);
   return write(db, async (w) => {
     await assertRepaymentFits(w, values, id);
-    await w.update('money_transactions', id, values);
+    await keepingLinksPositive(w, [await savedLink(w, id), linkOf(values)], () =>
+      w.update('money_transactions', id, values),
+    );
   });
 }
 
 export async function deleteTransaction(db: Db, id: string) {
-  return write(db, (w) => w.softDelete('money_transactions', id));
+  return write(db, async (w) =>
+    keepingLinksPositive(w, [await savedLink(w, id)], () => w.softDelete('money_transactions', id)),
+  );
 }
 
 // ---- Catégories personnelles ----
@@ -146,21 +204,50 @@ export async function createRecurring(db: Db, input: RecurringInput): Promise<st
   return write(db, (w) => w.insert('money_recurring', { ...values, payout_recorded: 0 }));
 }
 
-export async function updateRecurring(db: Db, id: string, input: RecurringInput) {
+/**
+ * `samePayout` : la nouvelle date corrige le tour déjà compté (le reporte, s'il est à venir) ; sinon
+ * c'est un nouveau tour. Non précisé : une date passée est une correction, une date à venir un
+ * nouveau tour.
+ */
+export async function updateRecurring(
+  db: Db,
+  id: string,
+  input: RecurringInput,
+  { samePayout, today = toIsoDate(new Date()) }: { samePayout?: boolean; today?: IsoDate } = {},
+) {
   const values = recurringValues(input);
   return write(db, async (w) => {
     const current = await w.db.getFirstAsync<{
       payout_date: string | null;
+      payout_recorded: number;
       end_date: string | null;
       start_date: string;
       frequency: string;
     }>(
-      `SELECT payout_date, end_date, start_date, frequency FROM money_recurring WHERE id = ? AND ${ALIVE}`,
+      `SELECT payout_date, payout_recorded, end_date, start_date, frequency FROM money_recurring WHERE id = ? AND ${ALIVE}`,
       [id],
     );
     if (!current) throw new AppError('notFound');
-    // Nouveau tour de tontine : il sera compté à sa nouvelle date.
-    const reset: Values = current.payout_date !== values.payout_date ? { payout_recorded: 0 } : {};
+    let reset: Values = {};
+    if (current.payout_date !== values.payout_date) {
+      const date = values.payout_date as string | null;
+      const received =
+        current.payout_recorded === 1 && date && (samePayout ?? date <= today)
+          ? await w.db.getFirstAsync<{ id: string }>(
+              `SELECT id FROM money_transactions
+                WHERE ${ALIVE} AND recurring_id = ? AND kind = 'income' AND occurrence_date = ?`,
+              [id, current.payout_date],
+            )
+          : null;
+      if (received && date && date <= today)
+        // Même tour, date corrigée : l'entrée change de date, elle n'est pas comptée deux fois.
+        await w.update('money_transactions', received.id, { date, occurrence_date: date });
+      else {
+        // Même tour, reporté : l'argent n'est pas encore là. Il sera compté à sa nouvelle date.
+        if (received) await w.softDelete('money_transactions', received.id);
+        reset = { payout_recorded: 0 };
+      }
+    }
     // Date de fin non fournie (`undefined`) : celle déjà enregistrée est gardée ; `null` l'efface.
     const endDate: Values = input.endDate === undefined ? { end_date: current.end_date } : {};
     // Mois ↔ semaine : les échéances déjà payées ne sont pas recalculées avec le nouveau rythme

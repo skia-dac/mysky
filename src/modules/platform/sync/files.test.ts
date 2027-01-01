@@ -114,6 +114,31 @@ describe('synchronisation des fichiers', () => {
     db.close();
   });
 
+  it('un fichier qui n’aboutit jamais passe en dernier : les autres partent', async () => {
+    const db = await createTestDb();
+    const noteId = await createNote(db, { title: 'x', content: '' });
+    const paths = ['attachments/n/1-lourd.mp4', 'attachments/n/2.txt', 'attachments/n/3.txt'];
+    for (const localPath of paths)
+      await addAttachment(db, noteId, {
+        kind: 'file',
+        name: localPath,
+        mimeType: null,
+        size: null,
+        localPath,
+      });
+    const { store, remote } = fakeStore(new Set(paths));
+    const upload = store.upload;
+    store.upload = async (to, from) => {
+      if (from.includes('lourd')) throw new Error('network timeout');
+      return upload(to, from);
+    };
+    await expect(syncFiles(db, 'u1', store)).rejects.toMatchObject({ code: 'network' });
+    await expect(syncFiles(db, 'u1', store)).rejects.toMatchObject({ code: 'network' });
+    expect(remote.size).toBe(2);
+    expect(await pendingFileCount(db, store.existsLocally)).toBe(1);
+    db.close();
+  });
+
   it('sauvegarde restaurée : un fichier marqué envoyé mais absent du téléphone est téléchargé', async () => {
     const db = await createTestDb();
     const noteId = await createNote(db, { title: 'Cours', content: '' });

@@ -793,11 +793,13 @@
     "restoreTitle": "Restaurer cette sauvegarde ?",
     "restoreMessage_one": "Tes données actuelles seront remplacées par la sauvegarde du {{date}} ({{count}} élément).",
     "restoreMessage_other": "Tes données actuelles seront remplacées par la sauvegarde du {{date}} ({{count}} éléments).",
-    "restoreAccount": "Tu es connecté : les changements faits ensuite sur ton compte reviendront.",
+    "restoreAccount_one": "Le contenu de la copie du {{date}} ({{count}} élément) reviendra sur ce téléphone et sur ton compte. Ce que tu as modifié ou supprimé depuis reprend son ancienne version ; ce que tu as ajouté depuis reste. Tes réglages ne changent pas.",
+    "restoreAccount_other": "Le contenu de la copie du {{date}} ({{count}} éléments) reviendra sur ce téléphone et sur ton compte. Ce que tu as modifié ou supprimé depuis reprend son ancienne version ; ce que tu as ajouté depuis reste. Tes réglages ne changent pas.",
     "damaged": "Tes données sont abîmées sur ce téléphone. Aucune nouvelle copie n’est faite ; les anciennes copies sont gardées.",
     "restoreConfirm": "Restaurer",
     "restoredTitle": "Données restaurées",
     "restoredMessage": "Tes données ont été remplacées par la sauvegarde.",
+    "restoredAccount": "Le contenu de la copie est revenu. Il part aussi sur ton compte.",
     "unreadable": "Ce fichier n’est pas une sauvegarde MySky lisible.",
     "tooRecent": "Cette sauvegarde vient d’une version plus récente de MySky. Mets l’app à jour.",
     "size": "{{kb}} Ko",
@@ -1094,7 +1096,9 @@
     "signedOutKept": "Déconnecté",
     "signedOutKeptDetail": "Tes données restent sur ce téléphone.",
     "otherConfirmTitle": "Effacer les données de l’autre compte ?",
-    "otherConfirmMessage": "Elles seront retirées de ce téléphone, mais restent sur l’autre compte MySky."
+    "otherConfirmMessage": "Elles seront retirées de ce téléphone, mais restent sur l’autre compte MySky.",
+    "otherUnsyncedMessage_one": "{{count}} modification ou fichier n’a jamais été envoyé à l’autre compte et sera perdu pour toujours. Pour le garder, annule, puis reconnecte-toi d’abord à l’autre compte.",
+    "otherUnsyncedMessage_other": "{{count}} modifications ou fichiers n’ont jamais été envoyés à l’autre compte et seront perdus pour toujours. Pour les garder, annule, puis reconnecte-toi d’abord à l’autre compte."
   },
   "auth": {
     "sessionExpired": "Ta session a expiré. Reconnecte-toi pour continuer à synchroniser.",
@@ -1453,6 +1457,12 @@
     "deleteMessage": "Elle ne comptera plus dans ton argent.",
     "invalidAmount": "Entre un montant.",
     "repayTooMuch": "Le remboursement dépasse ce qui reste dû.",
+    "takeBackTooMuch": "Il n’y a pas autant d’argent de côté sur cet objectif.",
+    "deleteWouldOverdraw": "Une partie de cet argent a déjà été reprise ou remboursée. Supprime d’abord ces opérations.",
+    "payoutMovedTitle": "C’est le même tour ?",
+    "payoutMovedMessage": "Le tour du {{date}} est déjà compté dans tes entrées. S’il est reporté, cette entrée sera retirée et comptée à la nouvelle date.",
+    "payoutMovedSame": "Oui, il est reporté",
+    "payoutMovedNew": "Non, nouveau tour",
     "unpaidToast": "Paiement annulé",
     "tooManyReminders": "3 rappels au maximum.",
     "kind": {

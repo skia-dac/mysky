@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { createTransaction, listTransactions } from '@/modules/finance';
+import { createTransaction, deleteTransaction, listTransactions } from '@/modules/finance';
 import type { Db } from '@/shared/db';
 import { i18n } from '@/shared/i18n';
 import { createTestDb } from '@/test/memoryDb';
@@ -119,6 +119,33 @@ describe('modifier une opération', () => {
       checked: true,
     });
     expect(await listTransactions(mockDb)).toHaveLength(1);
+  });
+
+  it('opération sans catégorie (« Autre ») : réenregistrée, elle reste dans « Autre »', async () => {
+    const food = mockParams.id!;
+    mockParams.id = await createTransaction(mockDb, {
+      kind: 'expense',
+      amountMinor: 700,
+      currency: 'XAF',
+      date: '2026-09-22',
+    });
+    await render(
+      <SafeAreaProvider
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 390, height: 844 },
+          insets: { top: 0, left: 0, right: 0, bottom: 0 },
+        }}
+      >
+        <GestureHandlerRootView>
+          <MoneyAddScreen />
+        </GestureHandlerRootView>
+      </SafeAreaProvider>,
+    );
+    await act(async () => release?.());
+    for (let i = 0; i < 5; i++) await flush();
+    expect(screen.getByText('Enregistrer 700 FCFA · Autre')).toBeTruthy();
+    await deleteTransaction(mockDb, mockParams.id);
+    mockParams.id = food;
   });
 
   it('lecture en échec : erreur et « Réessayer » (pas « n’existe plus »), aucun Enregistrer', async () => {

@@ -6,6 +6,7 @@ import {
   deleteAllBackups,
   deleteDamagedDatabases,
   setErrorReportsEnabled,
+  withSyncStopped,
 } from '@/modules/platform';
 import type { Db } from '@/shared/db';
 import { logger } from '@/shared/logger';
@@ -16,6 +17,10 @@ import { logger } from '@/shared/logger';
  * À n'appeler qu'après confirmation explicite de l'utilisateur.
  */
 export async function wipeAllData(db: Db): Promise<void> {
+  await withSyncStopped(() => wipe(db));
+}
+
+async function wipe(db: Db): Promise<void> {
   await cancelAllReminders().catch((e: unknown) => logger.error(e, { where: 'wipe.reminders' }));
   await clearDatabase(db);
   deleteAllAttachments();

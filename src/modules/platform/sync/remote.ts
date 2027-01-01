@@ -64,8 +64,13 @@ export function isNetworkError(error: unknown): boolean {
   );
 }
 
+/** La synchronisation a été arrêtée exprès (`withSyncStopped`) : ni une panne, ni « hors ligne ». */
+export class SyncStopped extends Error {}
+
 /** PostgREST ou Postgres : la table n'existe pas (encore) sur ce serveur. */
-const MISSING_TABLE = new Set(['PGRST205', '42P01']);
+export function isMissingTable(error: { code?: string }): boolean {
+  return error.code === 'PGRST205' || error.code === '42P01';
+}
 
 function toError(error: { message?: string; code?: string }, where: string): AppError {
   const blocked = SYNC_BLOCKERS[error.code as keyof typeof SYNC_BLOCKERS];
@@ -105,7 +110,7 @@ export function supabaseRemote(client: SupabaseClient): RemoteApi {
         );
       } else if (cursor) q = q.gte('server_updated_at', withMargin(cursor.since));
       const { data, error } = await q;
-      if (error && MISSING_TABLE.has(error.code)) {
+      if (error && isMissingTable(error)) {
         logger.warn('sync.missingTable', { table });
         return null;
       }

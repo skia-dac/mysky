@@ -3,6 +3,7 @@ import { Alert, type AlertButton } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { setAccountOwner } from '@/modules/identity';
 import type { Db } from '@/shared/db';
 import { i18n } from '@/shared/i18n';
 import { createTestDb } from '@/test/memoryDb';
@@ -11,7 +12,7 @@ import SettingsScreen from '../settings';
 
 let mockDb: Db & { close(): void };
 const signedOut = { enabled: false, loading: false, session: null, userId: null, email: null };
-let mockAuth: Record<string, unknown> = signedOut;
+const mockAuth: Record<string, unknown> = signedOut;
 const mockShare = jest.fn(async (_db: unknown) => true);
 const mockRestore = jest.fn(async () => undefined);
 
@@ -50,7 +51,6 @@ beforeAll(async () => {
 });
 afterAll(() => mockDb.close());
 beforeEach(() => {
-  mockAuth = signedOut;
   mockShare.mockClear();
   mockRestore.mockClear();
 });
@@ -114,19 +114,20 @@ describe('Réglages › Mes données', () => {
     expect(mockShare).not.toHaveBeenCalled();
   });
 
-  it('revenir à une copie : connecté, dit que les changements du compte reviendront', async () => {
-    mockAuth = { ...signedOut, enabled: true, consented: true, userId: 'u1', email: 'a@b.c' };
+  it('revenir à une copie : téléphone relié à un compte, dit que la copie va aussi sur le compte', async () => {
+    await setAccountOwner(mockDb, 'u1');
     const shown = answer(t('backup.restoreConfirm'));
     await restoreFirstCopy();
-    expect(shown[0]).toContain(t('backup.restoreAccount'));
+    expect(shown[0]).toMatch(/reviendra sur ce téléphone et sur ton compte/);
     expect(mockRestore).toHaveBeenCalledTimes(1);
+    await setAccountOwner(mockDb, null);
   });
 
   it('revenir à une copie : sans compte, n’en parle pas', async () => {
     const shown = answer(t('common.cancel'));
     await restoreFirstCopy();
     expect(shown).toHaveLength(1);
-    expect(shown[0]).not.toContain(t('backup.restoreAccount'));
+    expect(shown[0]).not.toMatch(/compte/);
     expect(mockRestore).not.toHaveBeenCalled();
   });
 });

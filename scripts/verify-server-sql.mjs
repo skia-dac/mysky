@@ -873,6 +873,21 @@ check(
   { r, mood },
 );
 
+const readEpoch = async () =>
+  (await as(A, () => db.query('select epoch from public.mysky_server'))).rows.map((x) => x.epoch);
+const epochs = await readEpoch();
+check('époque du serveur : une ligne, lisible une fois connecté', epochs.length === 1, epochs);
+check(
+  'époque : un utilisateur ne peut pas la changer',
+  /permission denied/i.test(
+    (await refusal(() =>
+      as(A, () => db.query('update public.mysky_server set epoch = gen_random_uuid()')),
+    )) ?? '',
+  ),
+);
+await db.exec(sql);
+check('époque : inchangée quand on relance le fichier', (await readEpoch())[0] === epochs[0]);
+
 await db.close();
 if (failures > 0) {
   console.error(`${failures} échec(s)`);

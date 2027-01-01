@@ -181,6 +181,8 @@ export async function generateServerSql(db: Db): Promise<string> {
     FEEDBACK_SQL,
     ERROR_REPORTS_SQL,
     '',
+    SERVER_EPOCH_SQL,
+    '',
     '-- L’API relit tout de suite les fonctions (nouveau paramètre de mysky_push).',
     "notify pgrst, 'reload schema';",
     '',
@@ -513,6 +515,22 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 drop policy if exists "mysky feedback upload" on storage.objects;
 create policy "mysky feedback upload" on storage.objects for insert to authenticated
   with check (bucket_id = '${FEEDBACK_BUCKET}' and (storage.foldername(name))[1] = auth.uid()::text);`;
+
+/** Lue par l'app avant chaque synchronisation (`serverEpoch.ts`). */
+const SERVER_EPOCH_SQL = `-- ─── Époque du serveur ───
+-- Une seule ligne. Après avoir remis la base à une date passée, change l'époque : chaque téléphone
+-- renvoie alors une fois tout ce qu'il a (docs/EXPLOITATION.md). Relancer ce fichier ne la change pas.
+--   update public.mysky_server set epoch = gen_random_uuid();
+create table if not exists public.mysky_server (
+  id integer primary key default 1 check (id = 1),
+  epoch uuid not null default gen_random_uuid()
+);
+insert into public.mysky_server (id) values (1) on conflict (id) do nothing;
+alter table public.mysky_server enable row level security;
+drop policy if exists "read epoch" on public.mysky_server;
+create policy "read epoch" on public.mysky_server for select to authenticated using (true);
+revoke all on public.mysky_server from public, anon, authenticated;
+grant select on public.mysky_server to authenticated;`;
 
 /**
  * Rapports d'erreur (activés par l'utilisateur) : HORS des tables synchronisées, sans lien au

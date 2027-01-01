@@ -5,7 +5,7 @@ import { EditLoadView } from '@/components/EditLoadView';
 import { useEditLoad } from '@/hooks/useEditLoad';
 import { askNotificationPermission } from '@/hooks/useNotificationPermission';
 import { useDirty, useUnsavedGuard } from '@/hooks/useUnsavedGuard';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
@@ -32,10 +32,12 @@ import {
 import { toIsoDate } from '@/shared/dates';
 import { useDb, useLiveQuery } from '@/shared/db';
 import { userMessageKey } from '@/shared/errors';
+import { formatShortDate } from '@/shared/format';
 import { useTheme } from '@/shared/theme';
 import {
   AppText,
   ChoiceChips,
+  confirmAction,
   confirmDestructive,
   DateTimeField,
   FormScreen,
@@ -103,6 +105,8 @@ export default function RecurringFormScreen() {
     note: '',
   });
   const { errors, saving, run } = useSave();
+  /** Date du tour de tontine déjà compté dans les entrées. */
+  const received = useRef<string | null>(null);
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
   const cats = useLiveQuery(listCategories, ['money_categories'], []);
   const money = useMoneyLabels(cats.data ?? []);
@@ -138,6 +142,7 @@ export default function RecurringFormScreen() {
         payoutAuto: r.payoutAuto,
         note: r.note ?? '',
       });
+      received.current = r.payoutRecorded ? r.payoutDate : null;
     },
   );
   const { dirty } = useDirty(form, load.state === 'ready');
@@ -167,8 +172,20 @@ export default function RecurringFormScreen() {
         payoutAuto: form.payoutAuto,
         note: form.note,
       };
-      if (params.id) await updateRecurring(db, params.id, input);
-      else await createRecurring(db, input);
+      if (params.id) {
+        // Tour déjà compté, nouvelle date à venir : seul l'utilisateur sait si c'est le même.
+        const before = received.current;
+        const samePayout =
+          before && input.payoutDate && input.payoutDate !== before && input.payoutDate > today
+            ? await confirmAction(
+                t('money.payoutMovedTitle'),
+                t('money.payoutMovedMessage', { date: formatShortDate(before, labels.lang) }),
+                t('money.payoutMovedSame'),
+                t('money.payoutMovedNew'),
+              )
+            : undefined;
+        await updateRecurring(db, params.id, input, samePayout === undefined ? {} : { samePayout });
+      } else await createRecurring(db, input);
       leave(goBack);
       // Rappels d'échéance ou du tour de tontine : sans permission, ils ne sonneraient jamais.
       const payout = input.kind === 'tontine' && !!input.payoutDate;

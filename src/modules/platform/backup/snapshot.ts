@@ -5,12 +5,15 @@ import {
   newId,
   notifyChange,
   nowIso,
+  SYNCED_TABLES,
   writeAppSetting,
   type Db,
   type SqlValue,
 } from '@/shared/db';
 import { AppError } from '@/shared/errors';
 
+import { attachmentExists } from '../files/attachments';
+import { repairStuckRows } from '../sync/engine';
 import { REFILL_KEY } from '../sync/refill';
 
 /**
@@ -226,6 +229,83 @@ export async function restoreSnapshot(db: Db, snapshot: BackupSnapshot): Promise
       );
     }
   });
+  await logForeignKeyOrphans(db, 'restore');
+  notifyChange(BACKUP_TABLES);
+}
+
+/** Colonnes qui ne décrivent pas le contenu d'une ligne : elles ne viennent jamais de la copie. */
+const STATE_COLUMNS = new Set(['id', 'created_at', 'updated_at', 'version', 'sync_status']);
+
+/**
+ * Restauration quand le téléphone est relié à un compte. Remplacer la base ne tiendrait pas : la
+ * synchronisation suivante remettrait la version du compte (une note supprimée par erreur
+ * redisparaîtrait). Ici, ce que contient la copie revient comme une modification faite maintenant,
+ * donc sur tous les téléphones. Ce qui a été ajouté depuis reste, et les réglages ne changent pas.
+ */
+export async function restoreIntoAccount(db: Db, snapshot: BackupSnapshot): Promise<void> {
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const now = nowIso();
+    for (const table of SYNCED_TABLES) {
+      const columns = new Set(
+        (await txn.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`, [])).map(
+          (c) => c.name,
+        ),
+      );
+      for (const saved of snapshot.tables[table] ?? []) {
+        if ((saved.deleted_at ?? null) !== null) continue;
+        const id = String(saved.id);
+        const current = await txn.getFirstAsync<SnapshotRow>(
+          `SELECT * FROM ${table} WHERE id = ?`,
+          [id],
+        );
+        // Une seule exception vivante par séance (index unique) : celle d'aujourd'hui reste.
+        if (table === 'course_exceptions') {
+          const other = await txn.getFirstAsync<{ id: string }>(
+            `SELECT id FROM course_exceptions
+              WHERE series_id = ? AND date = ? AND deleted_at IS NULL AND id != ?`,
+            [saved.series_id ?? null, saved.date ?? null, id],
+          );
+          if (other) continue;
+        }
+        // Le fichier d'une pièce jointe supprimée n'existe plus : sa fiche seule ne servirait à rien.
+        if (
+          table === 'attachments' &&
+          (current?.deleted_at ?? null) !== null &&
+          !attachmentExists(String(saved.local_path))
+        )
+          continue;
+        const names = Object.keys(saved).filter((c) => columns.has(c));
+        if (!current) {
+          const row: SnapshotRow = Object.fromEntries(names.map((c) => [c, saved[c] ?? null]));
+          row.updated_at = now;
+          if (row.sync_status !== 'pending_create') row.sync_status = 'pending_update';
+          const cols = Object.keys(row);
+          await txn.runAsync(
+            `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+            cols.map((c) => row[c] ?? null),
+          );
+          continue;
+        }
+        const back = names.filter(
+          (c) => !STATE_COLUMNS.has(c) && (current[c] ?? null) !== (saved[c] ?? null),
+        );
+        if (back.length === 0) continue;
+        const status =
+          current.sync_status === 'pending_create' ? 'pending_create' : 'pending_update';
+        await txn.runAsync(
+          `UPDATE ${table} SET ${back.map((c) => `${c} = ?`).join(', ')}, updated_at = ?, sync_status = ? WHERE id = ?`,
+          [...back.map((c) => saved[c] ?? null), now, status, id],
+        );
+        // Remis dans la file ci-dessous, avec la ligne complète.
+        await txn.runAsync('DELETE FROM sync_outbox WHERE entity = ? AND entity_id = ?', [
+          table,
+          id,
+        ]);
+      }
+    }
+  });
+  // Tout de suite, et pas à la prochaine synchronisation : ces lignes comptent comme « à envoyer ».
+  await repairStuckRows(db);
   await logForeignKeyOrphans(db, 'restore');
   notifyChange(BACKUP_TABLES);
 }

@@ -31,6 +31,8 @@ import {
   getTransaction,
   isCurrency,
   listCategories,
+  OTHER_EXPENSE,
+  OTHER_INCOME,
   parseAmount,
   rankCategories,
   transactionKinds,
@@ -114,7 +116,11 @@ export default function MoneyAddScreen() {
     (tx) => {
       setExisting(tx);
       setKind(tx.kind);
-      setCategoryId(tx.categoryId);
+      // Sans catégorie = « Autre » : à dire, sinon la plus utilisée serait choisie à sa place.
+      setCategoryId(
+        tx.categoryId ??
+          (tx.kind === 'expense' ? OTHER_EXPENSE : tx.kind === 'income' ? OTHER_INCOME : null),
+      );
       setDigits(amountInput(tx.amountMinor, tx.currency));
       setDate(tx.date);
       setNote(tx.note ?? '');
@@ -242,7 +248,12 @@ export default function MoneyAddScreen() {
     if (ok)
       deleteTransaction(db, existing.id).then(
         () => leave(close),
-        (e: unknown) => showError(userMessageKey(e)),
+        (e: unknown) =>
+          showError(
+            isValidationError(e) && e.fields.amountMinor
+              ? 'money.deleteWouldOverdraw'
+              : userMessageKey(e),
+          ),
       );
   };
 

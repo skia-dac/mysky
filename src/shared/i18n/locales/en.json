@@ -793,11 +793,13 @@
     "restoreTitle": "Restore this backup?",
     "restoreMessage_one": "Your current data will be replaced by the backup from {{date}} ({{count}} item).",
     "restoreMessage_other": "Your current data will be replaced by the backup from {{date}} ({{count}} items).",
-    "restoreAccount": "You are signed in: later changes from your account will come back.",
+    "restoreAccount_one": "The content of the copy from {{date}} ({{count}} item) will come back on this phone and on your account. Whatever you changed or deleted since then returns to its old version; whatever you added since then stays. Your settings do not change.",
+    "restoreAccount_other": "The content of the copy from {{date}} ({{count}} items) will come back on this phone and on your account. Whatever you changed or deleted since then returns to its old version; whatever you added since then stays. Your settings do not change.",
     "damaged": "Your data is damaged on this phone. No new copy is made; the older copies are kept.",
     "restoreConfirm": "Restore",
     "restoredTitle": "Data restored",
     "restoredMessage": "Your data has been replaced by the backup.",
+    "restoredAccount": "The content of the copy is back. It is also being sent to your account.",
     "unreadable": "This file is not a readable MySky backup.",
     "tooRecent": "This backup comes from a newer version of MySky. Update the app.",
     "size": "{{kb}} KB",
@@ -1094,7 +1096,9 @@
     "signedOutKept": "Signed out",
     "signedOutKeptDetail": "Your data stays on this phone.",
     "otherConfirmTitle": "Erase the other account’s data?",
-    "otherConfirmMessage": "It will be removed from this phone, but stays on the other MySky account."
+    "otherConfirmMessage": "It will be removed from this phone, but stays on the other MySky account.",
+    "otherUnsyncedMessage_one": "{{count}} change or file was never sent to the other account and will be lost for good. To keep it, cancel, then sign in to the other account first.",
+    "otherUnsyncedMessage_other": "{{count}} changes or files were never sent to the other account and will be lost for good. To keep them, cancel, then sign in to the other account first."
   },
   "auth": {
     "sessionExpired": "Your session has expired. Sign in again to keep syncing.",
@@ -1453,6 +1457,12 @@
     "deleteMessage": "It will no longer count in your money.",
     "invalidAmount": "Enter an amount.",
     "repayTooMuch": "The repayment exceeds what is still owed.",
+    "takeBackTooMuch": "There is not that much money saved on this goal.",
+    "deleteWouldOverdraw": "Part of this money has already been taken back or repaid. Delete those entries first.",
+    "payoutMovedTitle": "Is it the same payout?",
+    "payoutMovedMessage": "The payout of {{date}} is already counted in your income. If it is postponed, that entry will be removed and counted on the new date.",
+    "payoutMovedSame": "Yes, it is postponed",
+    "payoutMovedNew": "No, a new payout",
     "unpaidToast": "Payment undone",
     "tooManyReminders": "3 reminders at most.",
     "kind": {

@@ -13,6 +13,7 @@ import {
   courseReminderOptions,
   defaultNotificationPreferences,
   getAccentPreference,
+  getAccountOwner,
   getAppearancePreference,
   getLanguagePreference,
   getLastBackupAt,
@@ -27,7 +28,6 @@ import {
   setNotificationPreferences,
   setTextScalePreference,
   setWeekStart,
-  useAuth,
   weekStartOptions,
   type AccentPreference,
   type AppearancePreference,
@@ -94,7 +94,6 @@ export default function SettingsScreen() {
   const { t } = useTranslation();
   const labels = useLabels();
   const db = useDb();
-  const { userId } = useAuth();
   const feedback = useLiveQuery(feedbackCounts, [FEEDBACK_TABLE], []);
   const { spacing } = useTheme();
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
@@ -187,21 +186,22 @@ export default function SettingsScreen() {
     run(async () => {
       const snapshot: BackupSnapshot = await readBackup(db, uri);
       const { items } = snapshotSummary(snapshot);
+      const linked = (await getAccountOwner(db)) !== null;
       const ok = await confirmDestructive(
         t('backup.restoreTitle'),
-        [
-          t('backup.restoreMessage', {
-            count: items,
-            date: formatDateTime(new Date(snapshot.createdAt), labels.lang),
-          }),
-          // La synchronisation relit tout le compte : ce qui a changé depuis revient.
-          ...(userId ? [t('backup.restoreAccount')] : []),
-        ].join('\n\n'),
+        // Relié à un compte : la copie s'ajoute au compte, elle ne remplace pas tout.
+        t(linked ? 'backup.restoreAccount' : 'backup.restoreMessage', {
+          count: items,
+          date: formatDateTime(new Date(snapshot.createdAt), labels.lang),
+        }),
         t('backup.restoreConfirm'),
       );
       if (!ok) return;
       await restoreBackup(db, snapshot);
-      showInfo(t('backup.restoredTitle'), t('backup.restoredMessage'));
+      showInfo(
+        t('backup.restoredTitle'),
+        t(linked ? 'backup.restoredAccount' : 'backup.restoredMessage'),
+      );
     }, backupMessageKey);
 
   const exportData = () =>

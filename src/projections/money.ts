@@ -21,7 +21,7 @@ export type MoneyInput = {
   currency: string;
   period: BudgetPeriod;
   range: PeriodRange;
-  /** Opérations des périodes précédentes (jusqu'à `LATE_PERIODS`) ET de la période affichée. */
+  /** Opérations des périodes précédentes (jusqu'à `latePeriods`) ET de la période affichée. */
   transactions: readonly Transaction[];
   /** Paiements rattachés aux échéances affichées, quelle que soit leur date (par défaut : `transactions`). */
   duePayments?: readonly Transaction[];
@@ -108,8 +108,11 @@ export type MoneyOverview = {
 
 const inRange = (t: { date: string }, r: PeriodRange) => t.date >= r.from && t.date <= r.to;
 
-/** Périodes précédentes dont les échéances impayées restent visibles « en retard ». */
-export const LATE_PERIODS = 3;
+/**
+ * Périodes précédentes dont les échéances impayées restent visibles « en retard » : trois mois,
+ * que le budget soit au mois ou à la semaine.
+ */
+export const latePeriods = (period: BudgetPeriod): number => (period.kind === 'week' ? 13 : 3);
 
 /** Prêts encore ouverts d'un sens donné (même règle que l'écran Prêts : ni clôturé, ni soldé). */
 export function openLoans<T extends { loan: Loan; outstandingMinor: number }>(
@@ -161,7 +164,7 @@ export function moneyOverview(input: MoneyInput): MoneyOverview {
   const payments = input.duePayments ?? input.transactions;
   let lateFrom = range.from;
   if (inRange({ date: today }, range))
-    for (let i = 0; i < LATE_PERIODS; i++)
+    for (let i = 0; i < latePeriods(input.period); i++)
       lateFrom = shiftPeriod({ from: lateFrom, to: lateFrom }, input.period, -1).from;
   const late =
     lateFrom < range.from
@@ -235,10 +238,11 @@ export function moneyOverview(input: MoneyInput): MoneyOverview {
   }
 
   const linked = input.linked.filter((t) => t.currency === currency);
+  // Chaque objectif dans SA devise, même si la devise affichée a changé depuis.
   const withSaved = (goal: Goal) => ({
     goal,
     savedMinor: net(
-      linked.filter((t) => t.goalId === goal.id),
+      input.linked.filter((t) => t.goalId === goal.id && t.currency === goal.currency),
       'saving',
       'saving_back',
     ),
@@ -263,15 +267,8 @@ export function moneyOverview(input: MoneyInput): MoneyOverview {
 
   // Chaque objectif compte dans SA devise (ses mouvements ont forcément sa devise).
   const savedBy = new Map<string, number>([[currency, 0]]);
-  for (const goal of input.goals) {
-    if (goal.archived) continue;
-    const saved = net(
-      input.linked.filter((t) => t.goalId === goal.id && t.currency === goal.currency),
-      'saving',
-      'saving_back',
-    );
-    savedBy.set(goal.currency, (savedBy.get(goal.currency) ?? 0) + saved);
-  }
+  for (const { goal, savedMinor } of goals)
+    savedBy.set(goal.currency, (savedBy.get(goal.currency) ?? 0) + savedMinor);
   const savingsByCurrency = [...savedBy.entries()]
     .filter(([c, savedMinor]) => c === currency || savedMinor !== 0)
     .map(([c, savedMinor]) => ({ currency: c, savedMinor }))

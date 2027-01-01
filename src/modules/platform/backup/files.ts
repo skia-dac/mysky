@@ -2,15 +2,17 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
-import { getLastBackupAt, setLastBackupAt } from '@/modules/identity';
+import { getAccountOwner, getLastBackupAt, setLastBackupAt } from '@/modules/identity';
 import { isDatabaseSound, nowIso, type Db } from '@/shared/db';
 import { AppError, userMessageKey } from '@/shared/errors';
 import { i18n } from '@/shared/i18n';
 import { logger } from '@/shared/logger';
 
+import { withSyncStopped } from '../sync/runner';
 import {
   createSnapshot,
   parseSnapshot,
+  restoreIntoAccount,
   restoreSnapshot,
   sameCounts,
   type BackupSnapshot,
@@ -146,7 +148,11 @@ export function backupMessageKey(e: unknown): string {
 /** Remplace les données actuelles par cette sauvegarde (à confirmer avant par l'utilisateur). */
 export async function restoreBackup(db: Db, snapshot: BackupSnapshot): Promise<void> {
   try {
-    await restoreSnapshot(db, snapshot);
+    await withSyncStopped(async () => {
+      // Relié à un compte : remplacer la base ne servirait à rien, le compte la réécrirait.
+      if (await getAccountOwner(db)) await restoreIntoAccount(db, snapshot);
+      else await restoreSnapshot(db, snapshot);
+    });
   } catch (e) {
     logger.error(e, { where: 'restoreBackup' });
     throw new AppError('saveFailed', 'restore failed', { cause: e });

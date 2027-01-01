@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { getSupabase, hasConsent, signOut } from '@/modules/identity';
 import { useDb } from '@/shared/db';
 import { confirmDestructive } from '@/shared/ui';
-import { claimLocalData, replaceLocalDataWithAccount } from '@/workflows';
+import { claimLocalData, replaceLocalDataWithAccount, unsyncedCount } from '@/workflows';
 
 import { healthWarning } from './healthWarning';
 
@@ -25,9 +25,13 @@ export function useAfterSignIn() {
       return;
     }
     if ((await claimLocalData(db, userId)) === 'otherAccount') {
+      // Jamais envoyé à l'autre compte : ne pas dire que tout y est.
+      const left = await unsyncedCount(db);
       const ok = await confirmDestructive(
         t('account.otherConfirmTitle'),
-        t('account.otherConfirmMessage') + (await healthWarning(db, t)),
+        (left > 0
+          ? t('account.otherUnsyncedMessage', { count: left })
+          : t('account.otherConfirmMessage')) + (await healthWarning(db, t)),
         t('account.otherConfirm'),
       );
       if (!ok) {

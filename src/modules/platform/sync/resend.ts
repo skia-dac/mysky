@@ -4,9 +4,9 @@ import { SYNCED_TABLES, type Db } from '@/shared/db';
  * Serveur remis à une date passée (copie restaurée après une panne) : il a perdu les dernières
  * modifications que ce téléphone croit « synchronisées ». Prépare le renvoi de TOUT le téléphone.
  *
- * Volontairement absent de l'interface : à brancher dans une mise à jour, après une vraie
- * restauration du serveur (voir le guide de restauration). Ordre à respecter, sinon des données
- * récentes du téléphone seraient remplacées par les anciennes du serveur :
+ * Appelée par `followServerEpoch` quand le propriétaire a annoncé une restauration du serveur (voir
+ * docs/EXPLOITATION.md). Ordre à respecter, sinon des données récentes du téléphone seraient
+ * remplacées par les anciennes du serveur :
  * 1. ne PAS effacer les curseurs de réception, et ne lancer aucune réception avant l'envoi ;
  * 2. cette fonction, sans synchronisation en cours : lignes « synced » → « pending_update »,
  *    versions à 0, liste des fichiers envoyés vidée ;

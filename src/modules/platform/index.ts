@@ -99,7 +99,7 @@ export {
 } from './sync/healthSync';
 export { PULL_MARGIN_MS, withMargin } from './sync/remote';
 export type { SyncBlock } from './sync/remote';
-export { cancelSyncRetry, pendingRetryDelay, runSync } from './sync/runner';
+export { cancelSyncRetry, pendingRetryDelay, runSync, withSyncStopped } from './sync/runner';
 export {
   canRestore,
   conflictFields,

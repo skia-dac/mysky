@@ -29,6 +29,11 @@
 | Réseau bloqué : abandon après 30 s, reprise | `runner.test.ts` | Fait |
 | « Sauvegardé » seulement si les fichiers sont partis aussi | `files.test.ts` | Fait |
 | Copie locale relue avant d'effacer les anciennes ; base abîmée : retour à une copie | `backup/*.test.ts` | Fait, à voir sur téléphone |
+| Effacer, restaurer ou changer de compte pendant une synchronisation : rien de l'ancien compte ne revient ; ce qui n'est pas envoyé est annoncé | `dataSafety.test.ts`, `useAfterSignIn.test.tsx` | Fait |
+| « Revenir à une copie » avec un compte : ce qui revient reste, sur tous les téléphones | `restoreAccount.test.ts` | Fait |
+| Un fichier qui n'aboutit pas ne bloque pas les autres | `files.test.ts` | Fait |
+| Serveur remis à une date passée : les téléphones renvoient leurs données récentes | `serverEpoch.test.ts`, `test:server` | Fait, à essayer sur un projet |
+| Argent : ni double compte, ni retrait au-delà de l'épargne | `dataSafety.test.ts`, `launchFixes.test.ts` | Fait |
 | Copies du serveur et des fichiers, restauration essayée | `scripts/backup.mjs`, `EXPLOITATION.md` | Toi |
 
 ### Sécurité et vie privée

@@ -16,7 +16,7 @@ import {
 import { addDaysIso, toIsoDate } from '@/shared/dates';
 import { useSharedLiveQuery, type Db } from '@/shared/db';
 
-import { LATE_PERIODS, moneyOverview, type MoneyInput, type MoneyOverview } from './money';
+import { latePeriods, moneyOverview, type MoneyInput, type MoneyOverview } from './money';
 
 /**
  * Échéances en retard payées pendant cette session (mémoire de l'app, jamais enregistrée), rangées
@@ -65,7 +65,8 @@ export async function loadMoney(
     range = shiftPeriod(range, prefs.period, offset < 0 ? -1 : 1);
   // Les périodes précédentes servent aux tendances et aux échéances restées impayées (en retard).
   let earliest = range;
-  for (let i = 0; i < LATE_PERIODS; i++) earliest = shiftPeriod(earliest, prefs.period, -1);
+  for (let i = 0; i < latePeriods(prefs.period); i++)
+    earliest = shiftPeriod(earliest, prefs.period, -1);
   const [transactions, balance, recurring, goals, loans, linked, categories, duePayments] =
     await Promise.all([
       listTransactions(db, { from: earliest.from, to: range.to }),

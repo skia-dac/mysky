@@ -7,7 +7,7 @@ import { logger } from '@/shared/logger';
 import { startDeadline } from '@/shared/timeout';
 
 import { attachmentExists } from '../files/attachments';
-import { isNetworkError } from './remote';
+import { isNetworkError, SyncStopped } from './remote';
 import { FILES_BUCKET } from './serverSchema';
 
 /** Téléchargement d'un fichier (25 Mo au plus) : abandonné après 5 min. */
@@ -21,7 +21,11 @@ export type FileStore = {
   remove(remotePath: string): Promise<void>;
 };
 
-export function supabaseFileStore(client: SupabaseClient): FileStore {
+/** `isStopped` : la synchronisation a été arrêtée (téléphone effacé), un fichier reçu ne doit plus être posé. */
+export function supabaseFileStore(
+  client: SupabaseClient,
+  isStopped: () => boolean = () => false,
+): FileStore {
   const bucket = () => client.storage.from(FILES_BUCKET);
   return {
     existsLocally: attachmentExists,
@@ -39,7 +43,6 @@ export function supabaseFileStore(client: SupabaseClient): FileStore {
       if (error && isNetworkError(error)) throw error;
       if (error || !data) return false; // pas encore envoyé par l'autre appareil
       const target = new File(Paths.document, localPath);
-      new Directory(target.parentDirectory.uri).create({ intermediates: true, idempotent: true });
       // D'abord dans le cache : une coupure ne doit pas laisser un fichier incomplet à sa place,
       // il serait ensuite pris pour le bon et envoyé au serveur.
       const partial = new File(Paths.cache, `download-${newId()}`);
@@ -51,6 +54,8 @@ export function supabaseFileStore(client: SupabaseClient): FileStore {
             signal: deadline.signal,
           }),
         );
+        if (isStopped()) throw new SyncStopped();
+        new Directory(target.parentDirectory.uri).create({ intermediates: true, idempotent: true });
         await partial.move(target, { overwrite: true });
       } catch (e) {
         if (partial.exists) partial.delete();
@@ -66,6 +71,9 @@ export function supabaseFileStore(client: SupabaseClient): FileStore {
     },
   };
 }
+
+/** Fichiers dont le dernier essai a échoué depuis l'ouverture de l'app, dans l'ordre des échecs. */
+const failedPaths = new Set<string>();
 
 /** Fichiers des lignes vivantes (jamais un chemin qui remonte hors du dossier de l'app). */
 async function livePaths(db: Db): Promise<string[]> {
@@ -102,7 +110,8 @@ export async function pendingFileCount(
  * Les photos de progression physique (habit_checkpoints) ne sont volontairement PAS envoyées :
  * elles restent sur le téléphone.
  * Sans réseau, on s'arrête au premier échec (20 fichiers feraient attendre 20 délais) : l'erreur
- * « réseau » met la synchronisation « hors ligne » et la reprise programmée continuera.
+ * « réseau » met la synchronisation « hors ligne » et la reprise programmée continuera. Le fichier
+ * en échec passe alors en dernier : un fichier qui n'aboutit jamais ne bloque pas les autres.
  */
 export async function syncFiles(db: Db, userId: string, store: FileStore): Promise<number> {
   const live = await livePaths(db);
@@ -110,17 +119,25 @@ export async function syncFiles(db: Db, userId: string, store: FileStore): Promi
   let moved = 0;
   const alive = new Set(live);
   // Déjà envoyé mais plus référencé par une ligne vivante : on l'efface aussi du serveur.
-  for (const path of done) {
-    if (!path || alive.has(path) || path.includes('..')) continue;
-    try {
-      await store.remove(`${userId}/${path}`);
-      await db.runAsync('DELETE FROM sync_files WHERE path = ?', [path]);
-      moved++;
-    } catch (e) {
-      onFileError(e, 'syncFiles.remove');
+  const gone = [...done].filter((p) => p && !alive.has(p) && !p.includes('..'));
+  const jobs = [...gone, ...live];
+  const inOrder = [
+    ...jobs.filter((p) => !failedPaths.has(p)),
+    // Le plus ancien échec d'abord.
+    ...[...failedPaths].filter((p) => jobs.includes(p)),
+  ];
+  for (const path of inOrder) {
+    if (!alive.has(path)) {
+      try {
+        await store.remove(`${userId}/${path}`);
+        await db.runAsync('DELETE FROM sync_files WHERE path = ?', [path]);
+        failedPaths.delete(path);
+        moved++;
+      } catch (e) {
+        onFileError(e, path, 'syncFiles.remove');
+      }
+      continue;
     }
-  }
-  for (const path of live) {
     const local = store.existsLocally(path);
     if (done.has(path) && local) continue;
     const remote = `${userId}/${path}`;
@@ -131,16 +148,21 @@ export async function syncFiles(db: Db, userId: string, store: FileStore): Promi
         path,
         nowIso(),
       ]);
+      failedPaths.delete(path);
       moved++;
     } catch (e) {
-      onFileError(e, 'syncFiles');
+      onFileError(e, path, 'syncFiles');
     }
   }
   return moved;
 }
 
 /** Un fichier en échec n'arrête pas les autres, sauf si c'est le réseau qui manque. */
-function onFileError(e: unknown, where: string): void {
+function onFileError(e: unknown, path: string, where: string): void {
+  if (e instanceof SyncStopped) throw e;
+  // Retiré puis remis : il repasse derrière les autres fichiers en échec.
+  failedPaths.delete(path);
+  failedPaths.add(path);
   if (isNetworkError(e)) throw new AppError('network', where, { cause: e });
   logger.error(e, { where });
 }
